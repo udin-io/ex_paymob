@@ -89,12 +89,26 @@ defmodule ExPaymob.IntentionTest do
     end
   end
 
-  describe "checkout_url/2" do
-    test "builds the checkout URL" do
+  describe "checkout_url/3" do
+    test "defaults to configured region base URL" do
       url = Intention.checkout_url("cs_secret", "pk_public")
 
       assert url ==
                "https://accept.paymob.com/unifiedcheckout/?publicKey=pk_public&clientSecret=cs_secret"
+    end
+
+    test "uses per-request base_url when provided" do
+      url = Intention.checkout_url("cs_secret", "pk_public", base_url: "https://uae.paymob.com")
+
+      assert url ==
+               "https://uae.paymob.com/unifiedcheckout/?publicKey=pk_public&clientSecret=cs_secret"
+    end
+
+    test "uses per-request region when provided" do
+      url = Intention.checkout_url("cs_secret", "pk_public", region: :ksa)
+
+      assert url ==
+               "https://ksa.paymob.com/unifiedcheckout/?publicKey=pk_public&clientSecret=cs_secret"
     end
   end
 end

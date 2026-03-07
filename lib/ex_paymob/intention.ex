@@ -71,9 +71,13 @@ defmodule ExPaymob.Intention do
 
   @doc """
   Builds the checkout URL for a given client secret and public key.
+
+  Uses the configured region's base URL. Accepts the same per-request
+  config opts as `create/2` and `update/3`.
   """
-  @spec checkout_url(String.t(), String.t()) :: String.t()
-  def checkout_url(client_secret, public_key) do
-    "https://accept.paymob.com/unifiedcheckout/?publicKey=#{public_key}&clientSecret=#{client_secret}"
+  @spec checkout_url(String.t(), String.t(), keyword()) :: String.t()
+  def checkout_url(client_secret, public_key, opts \\ []) do
+    base_url = ExPaymob.Config.resolve_base_url(opts)
+    "#{base_url}/unifiedcheckout/?publicKey=#{public_key}&clientSecret=#{client_secret}"
   end
 end
