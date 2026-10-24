@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.1.2 (2026-10-24)
+
+- Every dependency in the lock moves to its latest release, including req 0.7.5,
+  plug 1.20.3 and plug_crypto 2.2.1 (CVE-2026-105963). The version ranges in
+  `mix.exs` do not change, so your own lock decides which versions you get.
+
+## v0.1.1 (2026-03-07)
+
+- `ExPaymob.Intention.checkout_url/3` builds the URL for the configured region.
+  (Published to Hex on 2026-03-07; the repository never recorded it.)
+
 ## v0.1.0 (2024-03-04)
 
 Initial release.

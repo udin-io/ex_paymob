@@ -1,7 +1,7 @@
 defmodule ExPaymob.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.1.2"
   @source_url "https://github.com/petershoukry/ex_paymob"
 
   def project do
