@@ -66,13 +66,10 @@ defmodule ExPaymob.Webhook do
   """
   @spec verify_hmac(map(), String.t(), keyword()) :: :ok | {:error, :invalid_hmac}
   def verify_hmac(payload, received_hmac, opts \\ []) do
-    computed = compute_hmac(payload, opts)
-
-    if Plug.Crypto.secure_compare(computed, received_hmac) do
-      :ok
-    else
-      {:error, :invalid_hmac}
-    end
+    payload
+    |> compute_hmac(opts)
+    |> Plug.Crypto.secure_compare(received_hmac)
+    |> verdict()
   end
 
   @doc """
@@ -81,7 +78,7 @@ defmodule ExPaymob.Webhook do
   @spec compute_hmac(map(), keyword()) :: String.t()
   def compute_hmac(payload, opts \\ []) do
     hmac_secret = ExPaymob.Config.resolve(:hmac_secret, opts)
-    message = build_hmac_message(payload)
+    message = payload |> hmac_fields() |> Enum.join()
 
     :crypto.mac(:hmac, :sha512, hmac_secret, message)
     |> Base.encode16(case: :lower)
@@ -116,27 +113,35 @@ defmodule ExPaymob.Webhook do
 
     message = "#{trigger_type}for#{subscription_id}"
 
-    computed =
-      :crypto.mac(:hmac, :sha512, hmac_secret, message)
-      |> Base.encode16(case: :lower)
-
-    if Plug.Crypto.secure_compare(computed, received_hmac) do
-      :ok
-    else
-      {:error, :invalid_hmac}
-    end
+    :crypto.mac(:hmac, :sha512, hmac_secret, message)
+    |> Base.encode16(case: :lower)
+    |> Plug.Crypto.secure_compare(received_hmac)
+    |> verdict()
   end
 
-  defp build_hmac_message(payload) do
-    @hmac_fields
-    |> Enum.map(fn {_name, path} -> extract_field(payload, path) end)
-    |> Enum.join()
-  end
+  # The texts Paymob signs, one per field of @hmac_fields, in that order.
+  # test/ex_paymob/webhook_laws_test.exs proves the order with Lynx.
+  @doc false
+  @spec hmac_fields(map()) :: [String.t()]
+  def hmac_fields(payload), do: hmac_texts(payload, @hmac_fields)
 
-  defp extract_field(payload, path) do
-    value = get_in(payload, path)
-    to_hmac_string(value)
-  end
+  defp hmac_texts(_payload, []), do: []
+
+  defp hmac_texts(payload, [{_name, path} | rest]),
+    do: [to_hmac_string(field(payload, path)) | hmac_texts(payload, rest)]
+
+  # get_in/2 for the decoded JSON maps Paymob sends. Lynx cannot translate
+  # get_in/2 itself, because Kernel and Access call each other.
+  defp field(value, []), do: value
+  defp field(map, [key | rest]) when is_map(map), do: field(Map.get(map, key), rest)
+  defp field(nil, _path), do: nil
+
+  # Whether a webhook passes, given whether the signatures matched. Only an
+  # exact match passes; the laws test proves no other answer gives :ok.
+  @doc false
+  @spec verdict(boolean()) :: :ok | {:error, :invalid_hmac}
+  def verdict(true), do: :ok
+  def verdict(_mismatch), do: {:error, :invalid_hmac}
 
   defp to_hmac_string(true), do: "true"
   defp to_hmac_string(false), do: "false"
