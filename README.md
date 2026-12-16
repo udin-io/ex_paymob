@@ -166,6 +166,8 @@ Error sources: `:paymob` (API errors), `:network` (transport failures), `:intern
 ## Webhook Verification
 
 Paymob signs transaction callbacks with HMAC-SHA512. ExPaymob verifies these signatures using timing-safe comparison.
+A missing or non-text signature, a body or `obj` that is not a JSON object, or a signed field that is a list or an
+object is refused before any comparison.
 
 ### Standalone Verification
 

@@ -40,7 +40,7 @@ defmodule ExPaymob.Plug.WebhookPlug do
   def call(%Plug.Conn{} = conn, %{handler: handler} = config) do
     with {:ok, raw_body} <- get_raw_body(conn),
          {:ok, payload} <- decode_body(raw_body, conn),
-         received_hmac when is_binary(received_hmac) <- get_hmac(conn),
+         {:ok, received_hmac} <- get_hmac(conn),
          :ok <- verify(payload, received_hmac, config) do
       event = payload["obj"]
       conn = assign(conn, :paymob_event, event)
@@ -55,7 +55,7 @@ defmodule ExPaymob.Plug.WebhookPlug do
       {:error, :invalid_json} ->
         send_error(conn, 400, "Invalid JSON body")
 
-      nil ->
+      {:error, :no_hmac} ->
         send_error(conn, 400, "Missing HMAC parameter")
 
       {:error, :invalid_hmac} ->
@@ -89,7 +89,10 @@ defmodule ExPaymob.Plug.WebhookPlug do
   end
 
   defp get_hmac(conn) do
-    conn.query_params["hmac"] || conn.params["hmac"]
+    case conn.query_params["hmac"] || conn.params["hmac"] do
+      hmac when is_binary(hmac) -> {:ok, hmac}
+      _missing_or_not_text -> {:error, :no_hmac}
+    end
   end
 
   defp verify(payload, received_hmac, config) do

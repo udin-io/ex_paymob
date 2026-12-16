@@ -56,7 +56,10 @@ defmodule ExPaymob.Webhook do
   @doc """
   Verifies the HMAC signature of a webhook payload.
 
-  Uses timing-safe comparison via `Plug.Crypto.secure_compare/2`.
+  Uses timing-safe comparison via `Plug.Crypto.secure_compare/2`. Returns
+  `{:error, :invalid_hmac}` without comparing for a missing or non-text HMAC,
+  a payload whose `"obj"` is not a map, or a signed field that is a list, a
+  map, or sits under a value that is neither a map nor nil.
 
   ## Parameters
 
@@ -65,12 +68,21 @@ defmodule ExPaymob.Webhook do
     * `opts` - Options, can include `hmac_secret` override
   """
   @spec verify_hmac(map(), String.t(), keyword()) :: :ok | {:error, :invalid_hmac}
-  def verify_hmac(payload, received_hmac, opts \\ []) do
-    payload
-    |> compute_hmac(opts)
-    |> Plug.Crypto.secure_compare(received_hmac)
-    |> verdict()
+  def verify_hmac(payload, received_hmac, opts \\ [])
+
+  def verify_hmac(%{"obj" => obj} = payload, received_hmac, opts)
+      when is_map(obj) and is_binary(received_hmac) do
+    if Enum.all?(@hmac_fields, fn {_name, path} -> signable?(payload, path) end) do
+      payload
+      |> compute_hmac(opts)
+      |> Plug.Crypto.secure_compare(received_hmac)
+      |> verdict()
+    else
+      verdict(false)
+    end
   end
+
+  def verify_hmac(_payload, _received_hmac, _opts), do: verdict(false)
 
   @doc """
   Computes the HMAC-SHA512 hex digest for a webhook payload.
@@ -101,15 +113,30 @@ defmodule ExPaymob.Webhook do
   @doc """
   Verifies the HMAC for subscription webhook events.
 
-  Subscription HMACs use the format: `"{trigger_type}for{subscription_id}"`
+  Subscription HMACs use the format: `"{trigger_type}for{subscription_id}"`.
+  A non-text HMAC, a payload that is not a map, or a type or id that is not
+  text, a number, a boolean or nil returns `{:error, :invalid_hmac}`.
   """
   @spec verify_subscription_hmac(map(), String.t(), keyword()) ::
           :ok | {:error, :invalid_hmac}
-  def verify_subscription_hmac(payload, received_hmac, opts \\ []) do
+  def verify_subscription_hmac(payload, received_hmac, opts \\ [])
+
+  def verify_subscription_hmac(payload, received_hmac, opts)
+      when is_map(payload) and is_binary(received_hmac) do
+    if signable?(payload, ["type"]) and signable?(payload, ["obj", "id"]) do
+      subscription_verdict(payload, received_hmac, opts)
+    else
+      verdict(false)
+    end
+  end
+
+  def verify_subscription_hmac(_payload, _received_hmac, _opts), do: verdict(false)
+
+  defp subscription_verdict(payload, received_hmac, opts) do
     hmac_secret = ExPaymob.Config.resolve(:hmac_secret, opts)
 
     trigger_type = payload["type"] || ""
-    subscription_id = get_in(payload, ["obj", "id"]) || ""
+    subscription_id = field(payload, ["obj", "id"]) || ""
 
     message = "#{trigger_type}for#{subscription_id}"
 
@@ -118,6 +145,16 @@ defmodule ExPaymob.Webhook do
     |> Plug.Crypto.secure_compare(received_hmac)
     |> verdict()
   end
+
+  # Whether the value at path is one Paymob signs: text, a number, a boolean
+  # or nil, under maps or a nil. Anything else would sign as text that some
+  # other payload also signs as, or raise.
+  defp signable?(value, []),
+    do: is_binary(value) or is_number(value) or is_boolean(value) or is_nil(value)
+
+  defp signable?(map, [key | rest]) when is_map(map), do: signable?(Map.get(map, key), rest)
+  defp signable?(nil, _path), do: true
+  defp signable?(_not_a_map, _path), do: false
 
   # The texts Paymob signs, one per field of @hmac_fields, in that order.
   # test/ex_paymob/webhook_laws_test.exs proves the order with Lynx.
@@ -131,7 +168,8 @@ defmodule ExPaymob.Webhook do
     do: [to_hmac_string(field(payload, path)) | hmac_texts(payload, rest)]
 
   # get_in/2 for the decoded JSON maps Paymob sends. Lynx cannot translate
-  # get_in/2 itself, because Kernel and Access call each other.
+  # get_in/2 itself, because Kernel and Access call each other. The verify
+  # functions check signable?/2 first, so a path never meets another value.
   defp field(value, []), do: value
   defp field(map, [key | rest]) when is_map(map), do: field(Map.get(map, key), rest)
   defp field(nil, _path), do: nil
