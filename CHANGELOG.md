@@ -9,6 +9,8 @@
 - `ExPaymob.Plug.WebhookPlug` answers 400 for a non-text `hmac` parameter and
   401 for any of those payloads. Before, some answered 500, and others had
   their signature compared over text another payload also signs as.
+- A Lean proof, checked by Lynx in the test suite, shows that only a matching
+  signature passes and that the signed text takes Paymob's fields in order.
 
 ## v0.1.2 (2026-10-24)
 
