@@ -115,6 +115,55 @@ defmodule ExPaymob.Plug.WebhookPlugTest do
     end
   end
 
+  describe "call/2 with a malformed request" do
+    test "returns 400 when the hmac query param is not text" do
+      body = Jason.encode!(@valid_payload)
+
+      conn =
+        conn(:post, "/webhook?hmac[]=abc", body)
+        |> put_req_header("content-type", "application/json")
+        |> Plug.Conn.put_private(:raw_body, body)
+        |> Plug.Conn.fetch_query_params()
+        |> WebhookPlug.call(WebhookPlug.init(handler: TestHandler, hmac_secret: @hmac_secret))
+
+      assert conn.status == 400
+      assert conn.halted
+      refute conn.assigns[:handled_event]
+    end
+
+    test "returns 401 when the body is JSON but not an object" do
+      for body <- ["[1,2]", "5", ~s("text"), ~s({"obj":"text"})] do
+        conn =
+          conn(:post, "/webhook?hmac=abc", body)
+          |> put_req_header("content-type", "application/json")
+          |> Plug.Conn.put_private(:raw_body, body)
+          |> Plug.Conn.fetch_query_params()
+          |> WebhookPlug.call(WebhookPlug.init(handler: TestHandler, hmac_secret: @hmac_secret))
+
+        assert conn.status == 401
+        assert conn.halted
+        refute conn.assigns[:handled_event]
+      end
+    end
+
+    test "returns 401 for a null body or an object field, even when the signature covers empty text" do
+      hmac = :crypto.mac(:hmac, :sha512, @hmac_secret, "") |> Base.encode16(case: :lower)
+
+      for body <- ["null", ~s({"obj":null}), ~s({"obj":{"amount_cents":{}}})] do
+        conn =
+          conn(:post, "/webhook?hmac=#{hmac}", body)
+          |> put_req_header("content-type", "application/json")
+          |> Plug.Conn.put_private(:raw_body, body)
+          |> Plug.Conn.fetch_query_params()
+          |> WebhookPlug.call(WebhookPlug.init(handler: TestHandler, hmac_secret: @hmac_secret))
+
+        assert conn.status == 401, "body #{body}"
+        assert conn.halted
+        refute conn.assigns[:handled_event]
+      end
+    end
+  end
+
   describe "call/2 with missing body" do
     test "returns 400 when body is empty" do
       conn =

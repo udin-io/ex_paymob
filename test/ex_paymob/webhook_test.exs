@@ -62,6 +62,10 @@ defmodule ExPaymob.WebhookTest do
     |> Base.encode16(case: :lower)
   end
 
+  defp sign(message) do
+    :crypto.mac(:hmac, :sha512, @hmac_secret, message) |> Base.encode16(case: :lower)
+  end
+
   describe "verify_hmac/3" do
     test "returns :ok for valid HMAC" do
       hmac = compute_expected_hmac(@valid_payload, @hmac_secret)
@@ -81,6 +85,58 @@ defmodule ExPaymob.WebhookTest do
 
       assert {:error, :invalid_hmac} =
                Webhook.verify_hmac(tampered, hmac, hmac_secret: @hmac_secret)
+    end
+
+    test "refuses a missing or non-text HMAC instead of raising" do
+      for received <- [nil, 123, ["abc"], %{"hmac" => "abc"}] do
+        assert {:error, :invalid_hmac} =
+                 Webhook.verify_hmac(@valid_payload, received, hmac_secret: @hmac_secret)
+      end
+    end
+
+    test "refuses a payload that is not an object, or whose obj is not one, instead of raising" do
+      hmac = compute_expected_hmac(@valid_payload, @hmac_secret)
+
+      for payload <- [[], [1, 2], "text", 5, nil, %{"obj" => "text"}, %{"obj" => [1]}] do
+        assert {:error, :invalid_hmac} =
+                 Webhook.verify_hmac(payload, hmac, hmac_secret: @hmac_secret)
+      end
+    end
+
+    test "refuses a payload that is not an object even when the signature covers empty text" do
+      for payload <- [[], "text", 5, nil, %{"obj" => "text"}, %{"obj" => [1]}] do
+        assert {:error, :invalid_hmac} =
+                 Webhook.verify_hmac(payload, sign(""), hmac_secret: @hmac_secret)
+      end
+
+      assert {:error, :invalid_hmac} =
+               Webhook.verify_and_parse(nil, sign(""), hmac_secret: @hmac_secret)
+    end
+
+    test "refuses a signed callback whose null order or source_data was replaced" do
+      for key <- ["order", "source_data"] do
+        signed = put_in(@valid_payload, ["obj", key], nil)
+        hmac = compute_expected_hmac(signed, @hmac_secret)
+        assert :ok = Webhook.verify_hmac(signed, hmac, hmac_secret: @hmac_secret)
+
+        for replaced <- ["evil", 5, [1], true] do
+          tampered = put_in(@valid_payload, ["obj", key], replaced)
+
+          assert {:error, :invalid_hmac} =
+                   Webhook.verify_hmac(tampered, hmac, hmac_secret: @hmac_secret)
+        end
+      end
+    end
+
+    test "refuses a signed field whose value became a list or an object, instead of raising" do
+      hmac = compute_expected_hmac(@valid_payload, @hmac_secret)
+
+      for value <- [["100", "00"], ["10000"], %{}, %{"a" => 1}] do
+        tampered = put_in(@valid_payload, ["obj", "amount_cents"], value)
+
+        assert {:error, :invalid_hmac} =
+                 Webhook.verify_hmac(tampered, hmac, hmac_secret: @hmac_secret)
+      end
     end
 
     test "returns error for wrong HMAC secret" do
@@ -155,6 +211,31 @@ defmodule ExPaymob.WebhookTest do
 
       assert :ok =
                Webhook.verify_subscription_hmac(payload, expected_hmac, hmac_secret: @hmac_secret)
+    end
+
+    test "refuses a missing subscription HMAC instead of raising" do
+      payload = %{"type" => "SUBSCRIPTION_CREATED", "obj" => %{"id" => 42}}
+
+      assert {:error, :invalid_hmac} =
+               Webhook.verify_subscription_hmac(payload, nil, hmac_secret: @hmac_secret)
+    end
+
+    test "refuses a subscription payload that is not an object instead of raising" do
+      for payload <- [[], "text", nil, %{"type" => "SUBSCRIPTION_CREATED", "obj" => "text"}] do
+        assert {:error, :invalid_hmac} =
+                 Webhook.verify_subscription_hmac(payload, "abc", hmac_secret: @hmac_secret)
+      end
+    end
+
+    test "refuses a subscription obj or id that is not a plain value, whatever the signature" do
+      hmac = sign("SUBSCRIPTION_CREATEDfor")
+
+      for obj <- ["text", [1], 5, %{"id" => %{}}, %{"id" => [1]}] do
+        payload = %{"type" => "SUBSCRIPTION_CREATED", "obj" => obj}
+
+        assert {:error, :invalid_hmac} =
+                 Webhook.verify_subscription_hmac(payload, hmac, hmac_secret: @hmac_secret)
+      end
     end
 
     test "returns error for invalid subscription HMAC" do

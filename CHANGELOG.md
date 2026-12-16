@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `ExPaymob.Webhook.verify_hmac/3` and `verify_subscription_hmac/3` return
+  `{:error, :invalid_hmac}` for a missing or non-text signature, a payload or
+  `obj` that is not a map, or a signed field that is a list or a map. Before,
+  these raised, or signed as text another payload also signs as.
+- `ExPaymob.Plug.WebhookPlug` answers 400 for a non-text `hmac` parameter and
+  401 for any of those payloads. Before, some answered 500, and others had
+  their signature compared over text another payload also signs as.
+- A Lean proof, checked by Lynx in the test suite, shows that only a matching
+  signature passes and that the signed text takes Paymob's fields in order.
+
 ## v0.1.2 (2026-10-24)
 
 - Every dependency in the lock moves to its latest release, including req 0.7.5,

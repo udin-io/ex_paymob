@@ -35,6 +35,7 @@ defmodule ExPaymob.MixProject do
 
   defp deps do
     [
+      {:lynx, "== 0.4.0", only: [:test]},
       {:req, "~> 0.5"},
       {:jason, "~> 1.4"},
       {:plug, "~> 1.16", optional: true},

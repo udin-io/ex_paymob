@@ -56,7 +56,10 @@ defmodule ExPaymob.Webhook do
   @doc """
   Verifies the HMAC signature of a webhook payload.
 
-  Uses timing-safe comparison via `Plug.Crypto.secure_compare/2`.
+  Uses timing-safe comparison via `Plug.Crypto.secure_compare/2`. Returns
+  `{:error, :invalid_hmac}` without comparing for a missing or non-text HMAC,
+  a payload whose `"obj"` is not a map, or a signed field that is a list, a
+  map, or sits under a value that is neither a map nor nil.
 
   ## Parameters
 
@@ -65,15 +68,21 @@ defmodule ExPaymob.Webhook do
     * `opts` - Options, can include `hmac_secret` override
   """
   @spec verify_hmac(map(), String.t(), keyword()) :: :ok | {:error, :invalid_hmac}
-  def verify_hmac(payload, received_hmac, opts \\ []) do
-    computed = compute_hmac(payload, opts)
+  def verify_hmac(payload, received_hmac, opts \\ [])
 
-    if Plug.Crypto.secure_compare(computed, received_hmac) do
-      :ok
+  def verify_hmac(%{"obj" => obj} = payload, received_hmac, opts)
+      when is_map(obj) and is_binary(received_hmac) do
+    if Enum.all?(@hmac_fields, fn {_name, path} -> signable?(payload, path) end) do
+      payload
+      |> compute_hmac(opts)
+      |> Plug.Crypto.secure_compare(received_hmac)
+      |> verdict()
     else
-      {:error, :invalid_hmac}
+      verdict(false)
     end
   end
+
+  def verify_hmac(_payload, _received_hmac, _opts), do: verdict(false)
 
   @doc """
   Computes the HMAC-SHA512 hex digest for a webhook payload.
@@ -81,7 +90,7 @@ defmodule ExPaymob.Webhook do
   @spec compute_hmac(map(), keyword()) :: String.t()
   def compute_hmac(payload, opts \\ []) do
     hmac_secret = ExPaymob.Config.resolve(:hmac_secret, opts)
-    message = build_hmac_message(payload)
+    message = payload |> hmac_fields() |> Enum.join()
 
     :crypto.mac(:hmac, :sha512, hmac_secret, message)
     |> Base.encode16(case: :lower)
@@ -104,39 +113,73 @@ defmodule ExPaymob.Webhook do
   @doc """
   Verifies the HMAC for subscription webhook events.
 
-  Subscription HMACs use the format: `"{trigger_type}for{subscription_id}"`
+  Subscription HMACs use the format: `"{trigger_type}for{subscription_id}"`.
+  A non-text HMAC, a payload that is not a map, or a type or id that is not
+  text, a number, a boolean or nil returns `{:error, :invalid_hmac}`.
   """
   @spec verify_subscription_hmac(map(), String.t(), keyword()) ::
           :ok | {:error, :invalid_hmac}
-  def verify_subscription_hmac(payload, received_hmac, opts \\ []) do
-    hmac_secret = ExPaymob.Config.resolve(:hmac_secret, opts)
+  def verify_subscription_hmac(payload, received_hmac, opts \\ [])
 
-    trigger_type = payload["type"] || ""
-    subscription_id = get_in(payload, ["obj", "id"]) || ""
-
-    message = "#{trigger_type}for#{subscription_id}"
-
-    computed =
-      :crypto.mac(:hmac, :sha512, hmac_secret, message)
-      |> Base.encode16(case: :lower)
-
-    if Plug.Crypto.secure_compare(computed, received_hmac) do
-      :ok
+  def verify_subscription_hmac(payload, received_hmac, opts)
+      when is_map(payload) and is_binary(received_hmac) do
+    if signable?(payload, ["type"]) and signable?(payload, ["obj", "id"]) do
+      subscription_verdict(payload, received_hmac, opts)
     else
-      {:error, :invalid_hmac}
+      verdict(false)
     end
   end
 
-  defp build_hmac_message(payload) do
-    @hmac_fields
-    |> Enum.map(fn {_name, path} -> extract_field(payload, path) end)
-    |> Enum.join()
+  def verify_subscription_hmac(_payload, _received_hmac, _opts), do: verdict(false)
+
+  defp subscription_verdict(payload, received_hmac, opts) do
+    hmac_secret = ExPaymob.Config.resolve(:hmac_secret, opts)
+
+    trigger_type = payload["type"] || ""
+    subscription_id = field(payload, ["obj", "id"]) || ""
+
+    message = "#{trigger_type}for#{subscription_id}"
+
+    :crypto.mac(:hmac, :sha512, hmac_secret, message)
+    |> Base.encode16(case: :lower)
+    |> Plug.Crypto.secure_compare(received_hmac)
+    |> verdict()
   end
 
-  defp extract_field(payload, path) do
-    value = get_in(payload, path)
-    to_hmac_string(value)
-  end
+  # Whether the value at path is one Paymob signs: text, a number, a boolean
+  # or nil, under maps or a nil. Anything else would sign as text that some
+  # other payload also signs as, or raise.
+  defp signable?(value, []),
+    do: is_binary(value) or is_number(value) or is_boolean(value) or is_nil(value)
+
+  defp signable?(map, [key | rest]) when is_map(map), do: signable?(Map.get(map, key), rest)
+  defp signable?(nil, _path), do: true
+  defp signable?(_not_a_map, _path), do: false
+
+  # The texts Paymob signs, one per field of @hmac_fields, in that order.
+  # test/ex_paymob/webhook_laws_test.exs proves the order with Lynx.
+  @doc false
+  @spec hmac_fields(map()) :: [String.t()]
+  def hmac_fields(payload), do: hmac_texts(payload, @hmac_fields)
+
+  defp hmac_texts(_payload, []), do: []
+
+  defp hmac_texts(payload, [{_name, path} | rest]),
+    do: [to_hmac_string(field(payload, path)) | hmac_texts(payload, rest)]
+
+  # get_in/2 for the decoded JSON maps Paymob sends. Lynx cannot translate
+  # get_in/2 itself, because Kernel and Access call each other. The verify
+  # functions check signable?/2 first, so a path never meets another value.
+  defp field(value, []), do: value
+  defp field(map, [key | rest]) when is_map(map), do: field(Map.get(map, key), rest)
+  defp field(nil, _path), do: nil
+
+  # Whether a webhook passes, given whether the signatures matched. Only an
+  # exact match passes; the laws test proves no other answer gives :ok.
+  @doc false
+  @spec verdict(boolean()) :: :ok | {:error, :invalid_hmac}
+  def verdict(true), do: :ok
+  def verdict(_mismatch), do: {:error, :invalid_hmac}
 
   defp to_hmac_string(true), do: "true"
   defp to_hmac_string(false), do: "false"

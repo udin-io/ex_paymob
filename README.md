@@ -166,6 +166,12 @@ Error sources: `:paymob` (API errors), `:network` (transport failures), `:intern
 ## Webhook Verification
 
 Paymob signs transaction callbacks with HMAC-SHA512. ExPaymob verifies these signatures using timing-safe comparison.
+A missing or non-text signature, a body or `obj` that is not a JSON object, or a signed field that is a list or an
+object is refused before any comparison.
+
+A Lean proof, checked on every `bin/ci` run, backs two parts of this rule for every input. Only a matching signature
+passes, and the signed text takes Paymob's 20 fields in Paymob's order. The HMAC itself and the timing-safe comparison
+run in `:crypto` and `Plug.Crypto`, which the proof cannot model, so ordinary tests cover them.
 
 ### Standalone Verification
 
@@ -269,6 +275,22 @@ test "handles successful payment" do
   assert {:ok, %{"id" => "123"}} = ExPaymob.Intention.create(%{amount: 1000})
 end
 ```
+
+## Development
+
+You need Elixir 1.18 or later to run the tests, and Lean 4.36.0, the version in `lean-toolchain`. The tests check
+[Lynx](https://github.com/josevalim/lynx) proofs with Lean. Install it with `brew install elan-init`, then
+`elan toolchain install leanprover/lean4:v4.36.0`. Lynx is a test-only dependency, so apps that use ExPaymob need
+neither.
+
+Run every check before a push:
+
+```sh
+bin/ci
+```
+
+It stops at the first failure. It checks that Lean is installed, formatting, compiles with warnings as errors, runs
+`mix hex.audit`, checks that the package Hex would publish does not require Lynx, then runs the tests and the proofs.
 
 ## License
 

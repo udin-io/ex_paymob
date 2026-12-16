@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Every check this library must pass before a push. It stops at the first
+# failure. Run it from the repo root: bin/ci
+# Name steps to run only those, such as: bin/ci "lean toolchain" package
+set -euo pipefail
+
+only=("$@")
+
+step() {
+  local name=$1 wanted
+  shift
+  if [ ${#only[@]} -gt 0 ]; then
+    for wanted in "${only[@]}"; do
+      [ "$wanted" = "$name" ] && break
+      wanted=""
+    done
+    [ -n "$wanted" ] || return 0
+  fi
+  printf '\n==> %s\n' "$name"
+  "$@"
+}
+
+printf 'Elixir %s, OTP %s, Hex %s\n' \
+  "$(elixir -e 'IO.write(System.version())')" \
+  "$(erl -noshell -eval 'io:put_chars(erlang:system_info(otp_release)), halt().')" \
+  "$(mix hex.info | awk '/^Hex:/ { print $2 }')"
+
+# Lynx (a test dependency) builds with Lean, and the law tests check their
+# proofs with it. Elan reads the version from lean-toolchain. Without it the
+# test compile fails later with a Lake error that names no cause.
+lean_toolchain() {
+  local version said
+  version=$(sed -n 's/^leanprover\/lean4:v//p' lean-toolchain)
+  if ! command -v elan > /dev/null || ! command -v lake > /dev/null; then
+    echo "bin/ci: Lean is missing. Install it with: brew install elan-init" >&2
+    echo "bin/ci: then run: elan toolchain install $(cat lean-toolchain)" >&2
+    return 1
+  fi
+  # Read the answer into a variable first: grep -q under pipefail can stop
+  # lean mid-write and fail this check for the wrong reason.
+  said=$(lean --version 2>&1 || true)
+  case "$said" in
+    *"version $version,"*) echo "$said" ;;
+    *)
+      echo "bin/ci: Lean $version is missing. Run: elan toolchain install $(cat lean-toolchain)" >&2
+      return 1
+      ;;
+  esac
+}
+
+# Apps that depend on ex_paymob must never get Lynx or Lean, so the package
+# Hex would publish must not name Lynx among its requirements.
+package() {
+  local dir
+  dir=$(mktemp -d)
+  mix hex.build --unpack --output "$dir/pkg"
+  if [ ! -f "$dir/pkg/hex_metadata.config" ]; then
+    echo "bin/ci: mix hex.build wrote no hex_metadata.config to check" >&2
+    return 1
+  fi
+  if grep -q '"lynx"' "$dir/pkg/hex_metadata.config"; then
+    echo "bin/ci: the published package would require lynx" >&2
+    rm -rf "$dir"
+    return 1
+  fi
+  rm -rf "$dir"
+}
+
+# A filter typo runs 0 tests and exits 0, so the count must be at least 1.
+tests() {
+  local log ran
+  log=$(mktemp)
+  MIX_ENV=test mix test 2>&1 | tee "$log"
+  ran=$(awk 'match($0, /[0-9]+ tests?,/) { n = substr($0, RSTART, RLENGTH) + 0 } END { print n + 0 }' "$log")
+  rm -f "$log"
+  if [ "$ran" -lt 1 ]; then
+    echo "bin/ci: the test step ran no tests" >&2
+    return 1
+  fi
+}
+
+# The test step checks the Lynx laws too; this step shows they ran. Lynx
+# counts its law groups apart from tests, and ExUnit counts a skipped group
+# as run: "1 laws, 33 tests, 0 failures, 33 excluded, 1 skipped".
+proofs() {
+  local log proved
+  log=$(mktemp)
+  MIX_ENV=test mix test --only laws 2>&1 | tee "$log"
+  proved=$(awk '/[0-9]+ laws?,/ {
+      n = 0; skipped = 0
+      if (match($0, /[0-9]+ laws?,/)) n = substr($0, RSTART, RLENGTH) + 0
+      if (match($0, /[0-9]+ skipped/)) skipped = substr($0, RSTART, RLENGTH) + 0
+    } END { print n - skipped }' "$log")
+  rm -f "$log"
+  if [ "${proved:-0}" -lt 1 ]; then
+    echo "bin/ci: the proofs step checked no laws" >&2
+    return 1
+  fi
+}
+
+step "lean toolchain" lean_toolchain
+step "deps"           mix deps.get
+step "format"         mix format --check-formatted
+step "compile"        mix compile --force --warnings-as-errors
+step "test compile"   env MIX_ENV=test mix compile --force --warnings-as-errors
+step "hex.audit"      mix hex.audit
+step "package"        package
+step "test"           tests
+step "proofs"         proofs
+
+printf '\nbin/ci: all steps passed\n'
