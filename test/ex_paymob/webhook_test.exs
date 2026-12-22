@@ -196,6 +196,37 @@ defmodule ExPaymob.WebhookTest do
     end
   end
 
+  # PAYMOB_HMAC_SECRET set to nothing gives an empty key, and anyone can sign
+  # with an empty key.
+  describe "with an empty HMAC secret" do
+    test "refuses a callback signed with the empty key" do
+      forged = Webhook.compute_hmac(@valid_payload, hmac_secret: "")
+
+      assert {:error, :invalid_hmac} =
+               Webhook.verify_hmac(@valid_payload, forged, hmac_secret: "")
+    end
+
+    test "refuses every spelling of the empty key" do
+      forged = Webhook.compute_hmac(@valid_payload, hmac_secret: "")
+
+      for secret <- [~c"", [""]] do
+        assert {:error, :invalid_hmac} =
+                 Webhook.verify_hmac(@valid_payload, forged, hmac_secret: secret)
+      end
+    end
+
+    test "refuses a subscription event signed with the empty key" do
+      payload = %{"type" => "SUBSCRIPTION_CREATED", "obj" => %{"id" => 42}}
+
+      forged =
+        :crypto.mac(:hmac, :sha512, "", "SUBSCRIPTION_CREATEDfor42")
+        |> Base.encode16(case: :lower)
+
+      assert {:error, :invalid_hmac} =
+               Webhook.verify_subscription_hmac(payload, forged, hmac_secret: "")
+    end
+  end
+
   describe "verify_subscription_hmac/3" do
     test "verifies subscription webhook HMAC" do
       payload = %{

@@ -1,10 +1,10 @@
 defmodule ExPaymob.WebhookLawsTest do
   # ex_paymob accepts a Paymob webhook only when the signature it receives
   # matches the one it computes over the payload's fields. Lynx proves the
-  # parts of that rule we own, for every input: only a match passes, and the
-  # signed text takes Paymob's 20 fields in Paymob's order. The HMAC itself
-  # and the constant-time comparison run in :crypto and Plug.Crypto, which
-  # Lynx cannot model, so the ordinary webhook tests cover them.
+  # two steps of that rule: the last one passes only on a match, and for any
+  # text values the list of signed texts takes Paymob's 20 fields in order.
+  # That verification uses both, the HMAC in :crypto and the constant-time
+  # comparison in Plug.Crypto are left to the ordinary webhook tests.
   use ExUnit.Case, async: false
   use Lynx.Case
 

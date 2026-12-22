@@ -1,16 +1,23 @@
 # Changelog
 
-## Unreleased
+## v0.1.3 (2026-12-22)
 
+- An empty HMAC secret, such as `PAYMOB_HMAC_SECRET=`, now refuses every
+  webhook. Before, a webhook signed with the empty key passed, and anyone can
+  make that signature. Set the secret if webhooks start to fail with 401.
 - `ExPaymob.Webhook.verify_hmac/3` and `verify_subscription_hmac/3` return
-  `{:error, :invalid_hmac}` for a missing or non-text signature, a payload or
-  `obj` that is not a map, or a signed field that is a list or a map. Before,
-  these raised, or signed as text another payload also signs as.
+  `{:error, :invalid_hmac}` for a missing or non-text signature, a payload that
+  is not a map, a signed field that is not text, a number, a boolean or `nil`,
+  or another value where a signed field needs a map. `verify_hmac/3` also
+  refuses a payload with no `obj` map. Before, these raised, passed, or were
+  signed as text another payload also signs as.
 - `ExPaymob.Plug.WebhookPlug` answers 400 for a non-text `hmac` parameter and
   401 for any of those payloads. Before, some answered 500, and others had
   their signature compared over text another payload also signs as.
-- A Lean proof, checked by Lynx in the test suite, shows that only a matching
-  signature passes and that the signed text takes Paymob's fields in order.
+- A Lean proof, checked by Lynx in the test suite, covers two steps of the
+  check: the last one passes only when the comparison reports a match, and, for
+  text values, the list of signed texts takes Paymob's fields in order.
+- `mix igniter.upgrade ex_paymob` finds an upgrade task. It changes no file.
 
 ## v0.1.2 (2026-10-24)
 
