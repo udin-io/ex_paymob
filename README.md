@@ -167,7 +167,7 @@ Error sources: `:paymob` (API errors), `:network` (transport failures), `:intern
 
 Paymob signs transaction callbacks with HMAC-SHA512. ExPaymob verifies these signatures using timing-safe comparison.
 A missing or non-text signature, a body or `obj` that is not a JSON object, or a signed field that is a list or an
-object is refused before any comparison.
+object is refused before any comparison. An empty HMAC secret refuses every webhook.
 
 A Lean proof, checked on every `bin/ci` run, covers two steps of this check. The last step returns `:ok` only when the
 comparison reports a match. For text values, the list of signed texts takes Paymob's 20 fields in Paymob's order.

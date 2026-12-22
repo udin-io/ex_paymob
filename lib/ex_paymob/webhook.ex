@@ -59,7 +59,8 @@ defmodule ExPaymob.Webhook do
   Uses timing-safe comparison via `Plug.Crypto.secure_compare/2`. Returns
   `{:error, :invalid_hmac}` without comparing for a missing or non-text HMAC,
   a payload whose `"obj"` is not a map, or a signed field that is a list, a
-  map, or sits under a value that is neither a map nor nil.
+  map, or sits under a value that is neither a map nor nil. An empty HMAC
+  secret refuses every webhook.
 
   ## Parameters
 
@@ -72,7 +73,7 @@ defmodule ExPaymob.Webhook do
 
   def verify_hmac(%{"obj" => obj} = payload, received_hmac, opts)
       when is_map(obj) and is_binary(received_hmac) do
-    if Enum.all?(@hmac_fields, fn {_name, path} -> signable?(payload, path) end) do
+    if keyed?(opts) and Enum.all?(@hmac_fields, fn {_name, path} -> signable?(payload, path) end) do
       payload
       |> compute_hmac(opts)
       |> Plug.Crypto.secure_compare(received_hmac)
@@ -115,7 +116,8 @@ defmodule ExPaymob.Webhook do
 
   Subscription HMACs use the format: `"{trigger_type}for{subscription_id}"`.
   A non-text HMAC, a payload that is not a map, or a type or id that is not
-  text, a number, a boolean or nil returns `{:error, :invalid_hmac}`.
+  text, a number, a boolean or nil returns `{:error, :invalid_hmac}`, and so
+  does an empty HMAC secret.
   """
   @spec verify_subscription_hmac(map(), String.t(), keyword()) ::
           :ok | {:error, :invalid_hmac}
@@ -123,7 +125,7 @@ defmodule ExPaymob.Webhook do
 
   def verify_subscription_hmac(payload, received_hmac, opts)
       when is_map(payload) and is_binary(received_hmac) do
-    if signable?(payload, ["type"]) and signable?(payload, ["obj", "id"]) do
+    if keyed?(opts) and signable?(payload, ["type"]) and signable?(payload, ["obj", "id"]) do
       subscription_verdict(payload, received_hmac, opts)
     else
       verdict(false)
@@ -145,6 +147,10 @@ defmodule ExPaymob.Webhook do
     |> Plug.Crypto.secure_compare(received_hmac)
     |> verdict()
   end
+
+  # PAYMOB_HMAC_SECRET set to nothing gives an empty key, and anyone can sign
+  # with an empty key.
+  defp keyed?(opts), do: IO.iodata_length(ExPaymob.Config.resolve(:hmac_secret, opts)) > 0
 
   # Whether the value at path is one Paymob signs: text, a number, a boolean
   # or nil, under maps or a nil. Anything else would sign as text that some

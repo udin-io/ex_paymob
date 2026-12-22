@@ -2,6 +2,9 @@
 
 ## v0.1.3 (2026-12-22)
 
+- An empty HMAC secret, such as `PAYMOB_HMAC_SECRET=`, now refuses every
+  webhook. Before, a webhook signed with the empty key passed, and anyone can
+  make that signature. Set the secret if webhooks start to fail with 401.
 - `ExPaymob.Webhook.verify_hmac/3` and `verify_subscription_hmac/3` return
   `{:error, :invalid_hmac}` for a missing or non-text signature, a payload that
   is not a map, a signed field that is not text, a number, a boolean or `nil`,
