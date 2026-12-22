@@ -29,7 +29,8 @@ def deps do
 end
 ```
 
-For Phoenix projects, run the installer after adding the dependency:
+For Phoenix projects, run the installer after adding the dependency. The installer needs Igniter, so add
+`{:igniter, "~> 0.6", only: [:dev, :test]}` to your deps too:
 
 ```bash
 mix deps.get
@@ -166,8 +167,13 @@ Error sources: `:paymob` (API errors), `:network` (transport failures), `:intern
 ## Webhook Verification
 
 Paymob signs transaction callbacks with HMAC-SHA512. ExPaymob verifies these signatures using timing-safe comparison.
-A missing or non-text signature, a body or `obj` that is not a JSON object, or a signed field that is a list or an
-object is refused before any comparison. An empty HMAC secret refuses every webhook.
+A missing or non-text signature, a body that is not a JSON object, or a signed field that is a list or an object is
+refused before any comparison. A transaction callback with no `obj` object is refused too. An empty HMAC secret
+refuses every webhook.
+
+Paymob signs only the 20 fields of a transaction callback, so treat every other field of the event as unverified. It
+joins their values with no separator, so digits can move between neighbouring fields under the same signature. Compare
+`amount_cents` and `order.id` with your own record before you mark an order as paid.
 
 A Lean proof, checked on every `bin/ci` run, covers two steps of this check. The last step returns `:ok` only when the
 comparison reports a match. For text values, the list of signed texts takes Paymob's 20 fields in Paymob's order.
