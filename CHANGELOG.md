@@ -4,8 +4,15 @@
 
 - The GitHub and Changelog links on Hex, the source links in the docs and the
   license badge in the README now point to `github.com/udin-io/ex_paymob`.
-  Before, they pointed to a page that does not exist. The library's code does
-  not change.
+  Before, they pointed to a page that does not exist.
+- The config that `mix ex_paymob.install` writes stops the app at boot with
+  "PAYMOB_HMAC_SECRET is empty" when the variable is set to nothing or to
+  spaces. Before, the app started. An app that ran the installer earlier keeps
+  its old line in `config/runtime.exs`.
+- An HMAC secret of only spaces refuses every webhook, as an empty one does
+  since 0.1.3. Both now log "PAYMOB_HMAC_SECRET is empty".
+- `ExPaymob.Webhook.compute_hmac/2` raises for such a secret. Before, it made a
+  signature that anyone can make.
 
 ## v0.1.3 (2026-12-22)
 
