@@ -2,9 +2,6 @@
 
 ## v0.2.0 (2026-12-26)
 
-Version 0.1.4 was never published. Its changes are in this release. The two
-breaking changes are the reason for the new minor version.
-
 - **Breaking:** the event that `ExPaymob.Plug.WebhookPlug` hands to your handler,
   and that `ExPaymob.Webhook.verify_and_parse/3` returns, holds only the 20
   fields Paymob signs. Before, it held the whole callback. If your handler reads
@@ -15,9 +12,6 @@ breaking changes are the reason for the new minor version.
   Paymob documents, or whose `type` is there and is not `"TRANSACTION"`. The plug
   answers 401, and a warning in the log names the field. The README says which
   values your handler must still compare with your own records.
-- The GitHub and Changelog links on Hex, the source links in the docs and the
-  license badge in the README now point to `github.com/udin-io/ex_paymob`.
-  Before, they pointed to a page that does not exist.
 - The config that `mix ex_paymob.install` writes stops the app at boot with
   "PAYMOB_HMAC_SECRET is empty" when the variable is set to nothing or to
   spaces. Before, the app started. An app that ran the installer earlier keeps
@@ -41,8 +35,18 @@ breaking changes are the reason for the new minor version.
   returns `true` for a transaction id and event, the plug answers 200 and skips
   the handler. Without it, the handler gets every copy of a callback, as before.
   The README now says how a handler acts once per transaction.
+- ExPaymob compiles in a project without Plug. Before, the compile stopped with
+  "module Plug.Conn is not loaded". Without Plug, `ExPaymob.Plug.WebhookPlug` and
+  `ExPaymob.Plug.RawBodyReader` are not there, and the rest works the same.
 - `mix igniter.upgrade ex_paymob` prints a notice about the breaking changes. It
   changes no file.
+
+## v0.1.4 (2026-12-25)
+
+- The GitHub and Changelog links on Hex, the source links in the docs and the
+  license badge in the README now point to `github.com/udin-io/ex_paymob`.
+  Before, they pointed to a page that does not exist. The library's code does
+  not change.
 
 ## v0.1.3 (2026-12-22)
 

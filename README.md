@@ -218,6 +218,9 @@ comparison in `Plug.Crypto`. Ordinary tests cover those.
 
 ### Phoenix Webhook Endpoint
 
+The webhook plug needs Plug, which every Phoenix app has. In a project without Plug, check callbacks with
+`ExPaymob.Webhook.verify_and_parse/3`.
+
 **Step 1:** Configure raw body caching in your endpoint (before `Plug.Parsers`):
 
 ```elixir
