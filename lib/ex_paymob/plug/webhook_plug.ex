@@ -22,6 +22,31 @@ defmodule ExPaymob.Plug.WebhookPlug do
           conn
         end
       end
+
+  ## Repeated callbacks
+
+  The signature carries no delivery time, so a copy of an old callback passes
+  the check like the first one. Give `:seen?` a function that looks the callback
+  up in your own records:
+
+      forward "/webhooks/paymob", ExPaymob.Plug.WebhookPlug,
+        handler: MyApp.PaymobWebhookHandler,
+        seen?: &MyApp.Payments.callback_seen?/2
+
+  The plug calls it with the transaction id and the event, after it checks the
+  signature. On `true` the plug answers 200 and does not call the handler. On
+  `false` it calls the handler. Any other answer raises, so an error in your
+  lookup is never read as "seen".
+
+  Paymob also sends a callback after an action on a payment, such as a refund,
+  and it can carry the same transaction id. Answer `true` only for a transaction you already handled in the
+  same state: the same `pending`, `success` and `is_voided`. Answer `false` for a
+  refund, an authorization or a capture, because Paymob does not sign how much
+  was refunded or captured, so two partial ones can look the same.
+
+  Two copies can arrive at the same moment and both get `false`. The handler
+  must still act once per transaction, for example by locking your own order
+  and marking it as paid. Without `:seen?`, the handler gets every copy.
   """
 
   @behaviour Plug
@@ -33,7 +58,14 @@ defmodule ExPaymob.Plug.WebhookPlug do
     handler = Keyword.fetch!(opts, :handler)
     hmac_secret = Keyword.get(opts, :hmac_secret)
     path = Keyword.get(opts, :path, "/")
-    %{handler: handler, hmac_secret: hmac_secret, path: path}
+    seen? = Keyword.get(opts, :seen?)
+
+    if seen? && not is_function(seen?, 2) do
+      raise ArgumentError,
+            ":seen? must be a function that takes the transaction id and the event"
+    end
+
+    %{handler: handler, hmac_secret: hmac_secret, path: path, seen?: seen?}
   end
 
   @impl true
@@ -43,11 +75,15 @@ defmodule ExPaymob.Plug.WebhookPlug do
          {:ok, received_hmac} <- get_hmac(conn),
          :ok <- verify(payload, received_hmac, config) do
       event = payload["obj"]
-      conn = assign(conn, :paymob_event, event)
 
-      conn
-      |> handler.handle_event(event)
-      |> maybe_send_response()
+      if seen?(config.seen?, event) do
+        maybe_send_response(conn)
+      else
+        conn
+        |> assign(:paymob_event, event)
+        |> handler.handle_event(event)
+        |> maybe_send_response()
+      end
     else
       {:error, :no_raw_body} ->
         send_error(conn, 400, "Missing request body")
@@ -103,6 +139,15 @@ defmodule ExPaymob.Plug.WebhookPlug do
       end
 
     ExPaymob.Webhook.verify_hmac(payload, received_hmac, opts)
+  end
+
+  defp seen?(nil, _event), do: false
+
+  defp seen?(seen?, event) do
+    case seen?.(event["id"], event) do
+      answer when is_boolean(answer) -> answer
+      _other -> raise ArgumentError, ":seen? must return true or false"
+    end
   end
 
   defp maybe_send_response(%Plug.Conn{state: :sent} = conn), do: conn

@@ -49,6 +49,18 @@ defmodule ExPaymob.Plug.WebhookPlugTest do
     end
   end
 
+  # Records each event it handles in the test's own process.
+  defmodule RecordingHandler do
+    def handle_event(conn, event) do
+      Process.put(:handled, handled() ++ [{event["id"], event["is_refunded"]}])
+      conn
+    end
+
+    def handled, do: Process.get(:handled, [])
+
+    def seen?(id, event), do: {id, event["is_refunded"]} in handled()
+  end
+
   defp compute_hmac(payload) do
     ExPaymob.Webhook.compute_hmac(payload, hmac_secret: @hmac_secret)
   end
@@ -83,6 +95,63 @@ defmodule ExPaymob.Plug.WebhookPlugTest do
 
       assert conn.status == 202
       assert conn.resp_body == "accepted"
+    end
+  end
+
+  describe "call/2 with a callback that arrives again" do
+    defp deliver(changes, opts) do
+      payload = update_in(@valid_payload, ["obj"], &Map.merge(&1, changes))
+      opts = [handler: RecordingHandler, hmac_secret: @hmac_secret] ++ opts
+
+      payload
+      |> build_conn_with_payload(compute_hmac(payload))
+      |> WebhookPlug.call(WebhookPlug.init(opts))
+    end
+
+    test "the handler runs once when seen? knows the callback" do
+      for _copy <- 1..2 do
+        conn = deliver(%{}, seen?: &RecordingHandler.seen?/2)
+        assert conn.status == 200
+        assert conn.resp_body == ~s({"status":"ok"})
+      end
+
+      assert RecordingHandler.handled() == [{12345, false}]
+    end
+
+    test "another transaction, and a new state of the same one, still reach the handler" do
+      for changes <- [%{}, %{"id" => 12346}, %{"is_refunded" => true}] do
+        assert deliver(changes, seen?: &RecordingHandler.seen?/2).status == 200
+      end
+
+      assert RecordingHandler.handled() == [{12345, false}, {12346, false}, {12345, true}]
+    end
+
+    test "without seen?, the handler gets every copy" do
+      for _copy <- 1..2, do: assert(deliver(%{}, []).status == 200)
+
+      assert RecordingHandler.handled() == [{12345, false}, {12345, false}]
+    end
+
+    test "seen? is not asked about a callback with a wrong signature" do
+      conn =
+        build_conn_with_payload(@valid_payload, "wrong")
+        |> WebhookPlug.call(
+          WebhookPlug.init(
+            handler: RecordingHandler,
+            hmac_secret: @hmac_secret,
+            seen?: fn _id, _event -> flunk("asked about an unverified callback") end
+          )
+        )
+
+      assert conn.status == 401
+    end
+
+    test "an answer other than true or false raises, and the callback is not dropped as seen" do
+      for answer <- [{:error, :db_down}, nil, :ok] do
+        assert_raise ArgumentError, ~r/true or false/, fn ->
+          deliver(%{}, seen?: fn _id, _event -> answer end)
+        end
+      end
     end
   end
 
@@ -183,6 +252,41 @@ defmodule ExPaymob.Plug.WebhookPlugTest do
       assert_raise KeyError, ~r/handler/, fn ->
         WebhookPlug.init([])
       end
+    end
+
+    test "refuses a seen? that is not a function of two arguments" do
+      for seen? <- [fn _id -> true end, true, MyApp.Payments] do
+        assert_raise ArgumentError, ~r/:seen\?/, fn ->
+          WebhookPlug.init(handler: TestHandler, seen?: seen?)
+        end
+      end
+    end
+
+    # Plug.Router and Phoenix's router run init/1 when the app compiles, and
+    # store its result in the compiled module.
+    test "a router can hold a seen? function" do
+      defmodule Router do
+        use Plug.Router, init_mode: :compile
+        plug :fetch_query_params
+        plug :match
+        plug :dispatch
+
+        forward "/paymob",
+          to: WebhookPlug,
+          init_opts: [
+            handler: RecordingHandler,
+            hmac_secret: "test_hmac_secret",
+            seen?: &RecordingHandler.seen?/2
+          ]
+      end
+
+      for _copy <- 1..2 do
+        body = Jason.encode!(@valid_payload)
+        conn = conn(:post, "/paymob?hmac=#{compute_hmac(@valid_payload)}", body)
+        assert Router.call(conn, Router.init([])).status == 200
+      end
+
+      assert RecordingHandler.handled() == [{12345, false}]
     end
 
     test "accepts handler and hmac_secret" do
