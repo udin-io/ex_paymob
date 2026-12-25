@@ -37,7 +37,7 @@
 - `ExPaymob.Intention.checkout_url/3` builds the URL for the configured region.
   (Published to Hex on 2026-03-07; the repository never recorded it.)
 
-## v0.1.0 (2024-03-04)
+## v0.1.0 (2026-03-04)
 
 Initial release.
 
