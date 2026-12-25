@@ -41,6 +41,9 @@ breaking changes are the reason for the new minor version.
   returns `true` for a transaction id and event, the plug answers 200 and skips
   the handler. Without it, the handler gets every copy of a callback, as before.
   The README now says how a handler acts once per transaction.
+- ExPaymob compiles in a project without Plug. Before, the compile stopped with
+  "module Plug.Conn is not loaded". Without Plug, `ExPaymob.Plug.WebhookPlug` and
+  `ExPaymob.Plug.RawBodyReader` are not there, and the rest works the same.
 - `mix igniter.upgrade ex_paymob` prints a notice about the breaking changes. It
   changes no file.
 
