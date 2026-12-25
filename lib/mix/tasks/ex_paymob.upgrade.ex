@@ -14,7 +14,7 @@ if Code.ensure_loaded?(Igniter) do
       %{from: from, to: to} = igniter.args.positional
 
       # A version that needs a change in the app adds its functions here.
-      # None does, up to 0.1.3.
+      # None does, up to 0.1.4.
       upgrades = %{}
 
       Igniter.Upgrades.run(igniter, from, to, upgrades, custom_opts: igniter.args.options)
