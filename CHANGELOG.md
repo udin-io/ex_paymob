@@ -27,6 +27,16 @@
   returns `true` for a transaction id and event, the plug answers 200 and skips
   the handler. Without it, the handler gets every copy of a callback, as before.
   The README now says how a handler acts once per transaction.
+- **Breaking:** the event that `ExPaymob.Plug.WebhookPlug` hands to your handler,
+  and that `ExPaymob.Webhook.verify_and_parse/3` returns, holds only the 20
+  fields Paymob signs. Before, it held the whole callback. If your handler reads
+  another field, such as `merchant_order_id`, billing data or
+  `refunded_amount_cents`, read it with `ExPaymob.Transaction.retrieve/2` and the
+  event's `id`.
+- **Breaking:** both refuse a callback whose signed values do not have the types
+  Paymob documents, or whose `type` is there and is not `"TRANSACTION"`. The plug
+  answers 401, and a warning in the log names the field. The README says which
+  values your handler must still compare with your own records.
 
 ## v0.1.3 (2026-12-22)
 

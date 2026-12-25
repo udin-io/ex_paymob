@@ -150,6 +150,39 @@ defmodule ExPaymob.WebhookTest do
   end
 
   describe "compute_hmac/2" do
+    # From "HMAC Transaction Callback" on developers.paymob.com, read on
+    # 25 December 2026: the sample's values, and the text Paymob signs for them.
+    test "signs the text Paymob documents for its sample callback" do
+      sample = %{
+        "obj" => %{
+          "id" => 192_036_465,
+          "pending" => false,
+          "amount_cents" => 100_000,
+          "success" => true,
+          "is_auth" => false,
+          "is_capture" => false,
+          "is_standalone_payment" => true,
+          "is_voided" => false,
+          "is_refunded" => false,
+          "is_3d_secure" => true,
+          "integration_id" => 4_097_558,
+          "has_parent_transaction" => false,
+          "order" => %{"id" => 217_503_754},
+          "created_at" => "2024-06-13T11:33:44.592345",
+          "currency" => "EGP",
+          "source_data" => %{"pan" => "2346", "type" => "card", "sub_type" => "MasterCard"},
+          "error_occured" => false,
+          "owner" => 302_852
+        }
+      }
+
+      text =
+        "1000002024-06-13T11:33:44.592345EGPfalsefalse1920364654097558truefalsefalsefalse" <>
+          "truefalse217503754302852false2346MasterCardcardtrue"
+
+      assert Webhook.compute_hmac(sample, hmac_secret: @hmac_secret) == sign(text)
+    end
+
     test "produces consistent HMAC for same payload" do
       hmac1 = Webhook.compute_hmac(@valid_payload, hmac_secret: @hmac_secret)
       hmac2 = Webhook.compute_hmac(@valid_payload, hmac_secret: @hmac_secret)
@@ -190,6 +223,100 @@ defmodule ExPaymob.WebhookTest do
       assert transaction["id"] == 12345
       assert transaction["amount_cents"] == 10000
       assert transaction["success"] == true
+    end
+
+    test "returns the signed fields and no other" do
+      unsigned = %{
+        "profile_id" => 1,
+        "refunded_amount_cents" => 500,
+        "order" => %{"id" => 99999, "merchant_order_id" => "order_1"},
+        "source_data" => %{
+          "pan" => "2346",
+          "sub_type" => "MasterCard",
+          "type" => "card",
+          "tenure" => 6
+        }
+      }
+
+      payload = update_in(@valid_payload, ["obj"], &Map.merge(&1, unsigned))
+      hmac = compute_expected_hmac(payload, @hmac_secret)
+
+      assert Webhook.verify_and_parse(payload, hmac, hmac_secret: @hmac_secret) ==
+               {:ok, @valid_payload["obj"]}
+    end
+
+    test "returns nil for the source_data a callback does not have" do
+      payload = put_in(@valid_payload, ["obj", "source_data"], nil)
+      hmac = compute_expected_hmac(payload, @hmac_secret)
+
+      assert {:ok, event} = Webhook.verify_and_parse(payload, hmac, hmac_secret: @hmac_secret)
+      assert event["source_data"] == %{"pan" => nil, "sub_type" => nil, "type" => nil}
+    end
+
+    test "accepts a source_data value that is a number, because it decides nothing" do
+      payload = put_in(@valid_payload, ["obj", "source_data", "pan"], 2346)
+      hmac = Webhook.compute_hmac(payload, hmac_secret: @hmac_secret)
+      assert {:ok, event} = Webhook.verify_and_parse(payload, hmac, hmac_secret: @hmac_secret)
+      assert event["source_data"]["pan"] == 2346
+    end
+
+    test "accepts a creation time with a time zone" do
+      payload = put_in(@valid_payload, ["obj", "created_at"], "2024-06-25T15:16:25.910710+04:00")
+      hmac = compute_expected_hmac(payload, @hmac_secret)
+      assert {:ok, _} = Webhook.verify_and_parse(payload, hmac, hmac_secret: @hmac_secret)
+    end
+
+    # The type is not signed, so the signature matches in each case.
+    test "accepts a transaction, and refuses another callback type" do
+      hmac = compute_expected_hmac(@valid_payload, @hmac_secret)
+      parse = &Webhook.verify_and_parse(&1, hmac, hmac_secret: @hmac_secret)
+
+      assert {:ok, _} = parse.(@valid_payload)
+      assert {:ok, _} = parse.(Map.put(@valid_payload, "type", "TRANSACTION"))
+
+      for type <- ["TOKEN", "transaction", "", 1, ["TRANSACTION"]] do
+        log =
+          capture_log(fn ->
+            assert {:error, :invalid_hmac} = parse.(Map.put(@valid_payload, "type", type))
+          end)
+
+        assert log =~ "type is not what Paymob sends"
+      end
+    end
+
+    test "refuses a signed value of a type Paymob does not send, and logs only its name" do
+      whole_numbers = ~w(amount_cents id integration_id owner)
+
+      flags =
+        ~w(error_occured has_parent_transaction is_3d_secure is_auth is_capture is_refunded
+           is_standalone_payment is_voided pending success)
+
+      wrong =
+        for(key <- whole_numbers, value <- ["5x", "5", 5.0, nil, true], do: {[key], value}) ++
+          for(value <- ["5x", "5", nil, true], do: {["order", "id"], value}) ++
+          for(key <- flags, value <- ["true", "5x", 1, nil], do: {[key], value}) ++
+          for(value <- ["5x", 5, nil, "024-01-15T10:30:00"], do: {["created_at"], value}) ++
+          for(value <- ["5x", "EG", "EGPX", "EGP\n", 5, nil], do: {["currency"], value}) ++
+          for key <- ~w(pan sub_type type),
+              value <- [true, false],
+              do: {["source_data", key], value}
+
+      for {path, value} <- wrong do
+        payload = put_in(@valid_payload, ["obj" | path], value)
+        hmac = Webhook.compute_hmac(payload, hmac_secret: @hmac_secret)
+        # The signature itself matches, so only the type can refuse it.
+        assert :ok = Webhook.verify_hmac(payload, hmac, hmac_secret: @hmac_secret)
+
+        log =
+          capture_log(fn ->
+            assert {:error, :invalid_hmac} =
+                     Webhook.verify_and_parse(payload, hmac, hmac_secret: @hmac_secret),
+                   "#{inspect(path)} as #{inspect(value)}"
+          end)
+
+        assert log =~ "#{Enum.join(path, "_")} is not what Paymob sends"
+        refute log =~ "5x"
+      end
     end
 
     test "returns error on invalid HMAC" do

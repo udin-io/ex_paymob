@@ -2,7 +2,8 @@ defmodule ExPaymob.Plug.WebhookPlug do
   @moduledoc """
   Plug for handling Paymob webhook endpoints.
 
-  Verifies the HMAC signature, parses the payload, and delegates to a handler module.
+  Verifies the HMAC signature, and gives a handler module the fields that
+  Paymob signs.
 
   ## Usage
 
@@ -17,11 +18,20 @@ defmodule ExPaymob.Plug.WebhookPlug do
 
       defmodule MyApp.PaymobWebhookHandler do
         def handle_event(conn, event) do
-          # event is the parsed transaction map
+          # event holds the signed fields of the transaction
           # Process the webhook event...
           conn
         end
       end
+
+  `event`, also in `conn.assigns.paymob_event`, holds only the 20 signed fields
+  that `ExPaymob.Webhook` lists. `conn.body_params` still holds the whole
+  callback, and nothing vouches for the rest of it. Read other values from
+  Paymob's API with `ExPaymob.Transaction.retrieve/2` and `event["id"]`.
+
+  The plug answers 401 for a callback whose type is not `"TRANSACTION"`, or whose
+  signed values do not have the types Paymob documents. See
+  `ExPaymob.Webhook.verify_and_parse/3`.
 
   ## Repeated callbacks
 
@@ -43,6 +53,9 @@ defmodule ExPaymob.Plug.WebhookPlug do
   same state: the same `pending`, `success` and `is_voided`. Answer `false` for a
   refund, an authorization or a capture, because Paymob does not sign how much
   was refunded or captured, so two partial ones can look the same.
+
+  In the handler, check that `integration_id` is one of yours before you save the
+  id that `:seen?` looks up. `ExPaymob.Webhook.verify_and_parse/3` says why.
 
   Two copies can arrive at the same moment and both get `false`. The handler
   must still act once per transaction, for example by locking your own order
@@ -73,9 +86,7 @@ defmodule ExPaymob.Plug.WebhookPlug do
     with {:ok, raw_body} <- get_raw_body(conn),
          {:ok, payload} <- decode_body(raw_body, conn),
          {:ok, received_hmac} <- get_hmac(conn),
-         :ok <- verify(payload, received_hmac, config) do
-      event = payload["obj"]
-
+         {:ok, event} <- verify(payload, received_hmac, config) do
       if seen?(config.seen?, event) do
         maybe_send_response(conn)
       else
@@ -138,7 +149,7 @@ defmodule ExPaymob.Plug.WebhookPlug do
         secret -> [hmac_secret: secret]
       end
 
-    ExPaymob.Webhook.verify_hmac(payload, received_hmac, opts)
+    ExPaymob.Webhook.verify_and_parse(payload, received_hmac, opts)
   end
 
   defp seen?(nil, _event), do: false
