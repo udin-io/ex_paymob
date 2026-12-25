@@ -57,6 +57,16 @@ Every option can be overridden per-request:
 ExPaymob.Intention.create(params, secret_key: "sk_other", region: :uae)
 ```
 
+ExPaymob hides the `secret_key` and `hmac_secret` of an API request when a log line or a crash report shows the
+request. To hide a key in your own log lines and crash reports too, wrap it before you pass it on:
+
+```elixir
+key = ExPaymob.Secret.wrap(merchant.paymob_key)
+inspect(key)
+# => "#ExPaymob.Secret<redacted>"
+ExPaymob.Intention.create(params, secret_key: key)
+```
+
 ### Configuration Resolution
 
 Values are resolved in order (first match wins):
@@ -253,6 +263,8 @@ defmodule MyApp.CustomHttpClient do
   end
 end
 ```
+
+The `authorization` header holds the plain secret key, so keep it out of your client's logs and errors.
 
 ```elixir
 # Global

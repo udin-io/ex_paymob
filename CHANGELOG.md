@@ -13,6 +13,16 @@
   since 0.1.3. Both now log "PAYMOB_HMAC_SECRET is empty".
 - `ExPaymob.Webhook.compute_hmac/2` raises for such a secret. Before, it made a
   signature that anyone can make.
+- A `secret_key` or `hmac_secret` passed with an API request prints as
+  `#ExPaymob.Secret<redacted>`. Before, inspecting the request showed the key,
+  and so did a crash report that prints the arguments of the call to the HTTP
+  client. `ExPaymob.Config.resolve/2` still returns the
+  plain key. A custom HTTP client finds the key in the `authorization` header,
+  and its options now hold it only as an `ExPaymob.Secret`.
+- A line break at the end of a secret key is dropped. A key with a character
+  inside it that a header cannot hold returns an error that does not quote the
+  key. Before, both returned an error whose message showed the key. A key that
+  is not text returns an error too.
 
 ## v0.1.3 (2026-12-22)
 

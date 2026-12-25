@@ -19,10 +19,13 @@ defmodule ExPaymob.Request do
 
   @doc """
   Creates a new request with the given options.
+
+  Wraps the `:secret_key` and `:hmac_secret` options in `ExPaymob.Secret`, so
+  inspecting the request does not show them.
   """
   @spec new(keyword()) :: t()
   def new(opts \\ []) do
-    %__MODULE__{opts: opts}
+    %__MODULE__{opts: ExPaymob.Secret.wrap_opts(opts)}
   end
 
   @doc """
