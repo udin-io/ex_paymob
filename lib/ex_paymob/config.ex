@@ -27,10 +27,13 @@ defmodule ExPaymob.Config do
 
   @doc """
   Resolves a configuration key using the layered resolution chain.
+
+  Returns the plain value of an `ExPaymob.Secret`.
   """
   @spec resolve(atom(), keyword()) :: term()
   def resolve(key, opts \\ []) do
-    from_opts(key, opts) || from_app_env(key) || from_system_env(key) || default(key)
+    value = from_opts(key, opts) || from_app_env(key) || from_system_env(key) || default(key)
+    ExPaymob.Secret.reveal(value)
   end
 
   @doc """

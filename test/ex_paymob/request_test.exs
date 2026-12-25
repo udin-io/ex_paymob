@@ -13,8 +13,24 @@ defmodule ExPaymob.RequestTest do
     end
 
     test "creates a request with opts" do
-      request = Request.new(secret_key: "sk_test")
-      assert request.opts == [secret_key: "sk_test"]
+      request = Request.new(secret_key: "sk_test", region: :uae)
+      assert request.opts[:region] == :uae
+      assert ExPaymob.Config.resolve(:secret_key, request.opts) == "sk_test"
+    end
+
+    test "a request does not show its keys when inspected" do
+      request = Request.new(secret_key: "sk_live_1", hmac_secret: "hmac_live_1", region: :uae)
+
+      for shown <- [inspect(request), inspect(request, structs: false)] do
+        refute shown =~ "sk_live_1"
+        refute shown =~ "hmac_live_1"
+        assert shown =~ "region: :uae"
+      end
+    end
+
+    test "options that are not a keyword list raise without showing the key" do
+      error = assert_raise ArgumentError, fn -> Request.new(%{secret_key: "sk_live_1"}) end
+      refute Exception.message(error) =~ "sk_live_1"
     end
   end
 
@@ -54,7 +70,7 @@ defmodule ExPaymob.RequestTest do
       assert request.method == :post
       assert request.endpoint == "/v1/intention/"
       assert request.params == %{amount: 1000}
-      assert request.opts == [secret_key: "sk_test"]
+      assert ExPaymob.Config.resolve(:secret_key, request.opts) == "sk_test"
     end
   end
 end

@@ -88,6 +88,7 @@ defmodule ExPaymob.MixProject do
         ],
         Infrastructure: [
           ExPaymob.Config,
+          ExPaymob.Secret,
           ExPaymob.Client,
           ExPaymob.Client.ReqAdapter,
           ExPaymob.HttpClient,
