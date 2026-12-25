@@ -1,7 +1,20 @@
 # Changelog
 
-## v0.1.4 (2026-12-25)
+## v0.2.0 (2026-12-26)
 
+Version 0.1.4 was never published. Its changes are in this release. The two
+breaking changes are the reason for the new minor version.
+
+- **Breaking:** the event that `ExPaymob.Plug.WebhookPlug` hands to your handler,
+  and that `ExPaymob.Webhook.verify_and_parse/3` returns, holds only the 20
+  fields Paymob signs. Before, it held the whole callback. If your handler reads
+  another field, such as `merchant_order_id`, billing data or
+  `refunded_amount_cents`, read it with `ExPaymob.Transaction.retrieve/2` and the
+  event's `id`.
+- **Breaking:** both refuse a callback whose signed values do not have the types
+  Paymob documents, or whose `type` is there and is not `"TRANSACTION"`. The plug
+  answers 401, and a warning in the log names the field. The README says which
+  values your handler must still compare with your own records.
 - The GitHub and Changelog links on Hex, the source links in the docs and the
   license badge in the README now point to `github.com/udin-io/ex_paymob`.
   Before, they pointed to a page that does not exist.
@@ -10,7 +23,8 @@
   spaces. Before, the app started. An app that ran the installer earlier keeps
   its old line in `config/runtime.exs`.
 - An HMAC secret of only spaces refuses every webhook, as an empty one does
-  since 0.1.3. Both now log "PAYMOB_HMAC_SECRET is empty".
+  since 0.1.3. Both now log "PAYMOB_HMAC_SECRET is empty". A secret that
+  is not text raises an error that does not show it.
 - `ExPaymob.Webhook.compute_hmac/2` raises for such a secret. Before, it made a
   signature that anyone can make.
 - A `secret_key` or `hmac_secret` passed with an API request prints as
@@ -27,16 +41,8 @@
   returns `true` for a transaction id and event, the plug answers 200 and skips
   the handler. Without it, the handler gets every copy of a callback, as before.
   The README now says how a handler acts once per transaction.
-- **Breaking:** the event that `ExPaymob.Plug.WebhookPlug` hands to your handler,
-  and that `ExPaymob.Webhook.verify_and_parse/3` returns, holds only the 20
-  fields Paymob signs. Before, it held the whole callback. If your handler reads
-  another field, such as `merchant_order_id`, billing data or
-  `refunded_amount_cents`, read it with `ExPaymob.Transaction.retrieve/2` and the
-  event's `id`.
-- **Breaking:** both refuse a callback whose signed values do not have the types
-  Paymob documents, or whose `type` is there and is not `"TRANSACTION"`. The plug
-  answers 401, and a warning in the log names the field. The README says which
-  values your handler must still compare with your own records.
+- `mix igniter.upgrade ex_paymob` prints a notice about the breaking changes. It
+  changes no file.
 
 ## v0.1.3 (2026-12-22)
 

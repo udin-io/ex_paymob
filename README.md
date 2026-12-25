@@ -24,7 +24,7 @@ Add `ex_paymob` to your dependencies:
 ```elixir
 def deps do
   [
-    {:ex_paymob, "~> 0.1.0"}
+    {:ex_paymob, "~> 0.2.0"}
   ]
 end
 ```
