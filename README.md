@@ -168,8 +168,8 @@ Error sources: `:paymob` (API errors), `:network` (transport failures), `:intern
 
 Paymob signs transaction callbacks with HMAC-SHA512. ExPaymob verifies these signatures using timing-safe comparison.
 A missing or non-text signature, a body that is not a JSON object, or a signed field that is a list or an object is
-refused before any comparison. A transaction callback with no `obj` object is refused too. An empty HMAC secret
-refuses every webhook.
+refused before any comparison. A transaction callback with no `obj` object is refused too. An HMAC secret that is
+empty, or only spaces, refuses every webhook and logs "PAYMOB_HMAC_SECRET is empty".
 
 Paymob signs only the 20 fields of a transaction callback, so treat every other field of the event as unverified. It
 joins their values with no separator, so digits can move between neighbouring fields under the same signature. Compare

@@ -1,6 +1,8 @@
 defmodule ExPaymob.WebhookTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
+
   alias ExPaymob.Webhook
 
   @hmac_secret "test_hmac_secret"
@@ -199,19 +201,59 @@ defmodule ExPaymob.WebhookTest do
   # PAYMOB_HMAC_SECRET set to nothing gives an empty key, and anyone can sign
   # with an empty key.
   describe "with an empty HMAC secret" do
-    test "refuses a callback signed with the empty key" do
-      forged = Webhook.compute_hmac(@valid_payload, hmac_secret: "")
+    @describetag :capture_log
 
-      assert {:error, :invalid_hmac} =
-               Webhook.verify_hmac(@valid_payload, forged, hmac_secret: "")
+    test "refuses a callback signed with the empty key, and logs why" do
+      forged = compute_expected_hmac(@valid_payload, "")
+
+      log =
+        capture_log(fn ->
+          assert {:error, :invalid_hmac} =
+                   Webhook.verify_hmac(@valid_payload, forged, hmac_secret: "")
+        end)
+
+      assert log =~ "PAYMOB_HMAC_SECRET is empty"
     end
 
     test "refuses every spelling of the empty key" do
-      forged = Webhook.compute_hmac(@valid_payload, hmac_secret: "")
+      forged = compute_expected_hmac(@valid_payload, "")
 
       for secret <- [~c"", [""]] do
         assert {:error, :invalid_hmac} =
                  Webhook.verify_hmac(@valid_payload, forged, hmac_secret: secret)
+      end
+    end
+
+    test "refuses a callback signed with a key of only spaces" do
+      for secret <- [" ", "\t\n", ~c"  "] do
+        assert {:error, :invalid_hmac} =
+                 Webhook.verify_hmac(
+                   @valid_payload,
+                   compute_expected_hmac(@valid_payload, secret),
+                   hmac_secret: secret
+                 )
+      end
+    end
+
+    test "computes no signature, so an app that compares signatures itself is safe too" do
+      for secret <- ["", " "] do
+        assert_raise ArgumentError, "PAYMOB_HMAC_SECRET is empty", fn ->
+          Webhook.compute_hmac(@valid_payload, hmac_secret: secret)
+        end
+      end
+    end
+
+    test "raises for a secret that is not text, without showing it" do
+      for secret <- [{:ok, "hmac_live_1"}, %{key: "hmac_live_1"}, [ok: "hmac_live_1"]] do
+        {error, stacktrace} =
+          try do
+            Webhook.verify_hmac(@valid_payload, "abc", hmac_secret: secret)
+          rescue
+            error -> {error, __STACKTRACE__}
+          end
+
+        assert Exception.message(error) == "PAYMOB_HMAC_SECRET is not set, or is not text"
+        refute inspect(stacktrace) =~ "hmac_live_1"
       end
     end
 

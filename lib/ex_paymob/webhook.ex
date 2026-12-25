@@ -30,6 +30,10 @@ defmodule ExPaymob.Webhook do
   20. `success`
   """
 
+  require Logger
+
+  @empty_secret "PAYMOB_HMAC_SECRET is empty"
+
   @hmac_fields [
     {:amount_cents, ["obj", "amount_cents"]},
     {:created_at, ["obj", "created_at"]},
@@ -59,8 +63,9 @@ defmodule ExPaymob.Webhook do
   Uses timing-safe comparison via `Plug.Crypto.secure_compare/2`. Returns
   `{:error, :invalid_hmac}` without comparing for a missing or non-text HMAC,
   a payload whose `"obj"` is not a map, or a signed field that is a list, a
-  map, or sits under a value that is neither a map nor nil. An empty HMAC
-  secret refuses every webhook.
+  map, or sits under a value that is neither a map nor nil. An HMAC secret that
+  is empty, or only spaces, refuses every webhook and logs
+  "PAYMOB_HMAC_SECRET is empty".
 
   ## Parameters
 
@@ -87,10 +92,13 @@ defmodule ExPaymob.Webhook do
 
   @doc """
   Computes the HMAC-SHA512 hex digest for a webhook payload.
+
+  Raises `ArgumentError` when the HMAC secret is empty or only spaces.
   """
   @spec compute_hmac(map(), keyword()) :: String.t()
   def compute_hmac(payload, opts \\ []) do
     hmac_secret = ExPaymob.Config.resolve(:hmac_secret, opts)
+    if blank?(hmac_secret), do: raise(ArgumentError, @empty_secret)
     message = payload |> hmac_fields() |> Enum.join()
 
     :crypto.mac(:hmac, :sha512, hmac_secret, message)
@@ -117,7 +125,7 @@ defmodule ExPaymob.Webhook do
   Subscription HMACs use the format: `"{trigger_type}for{subscription_id}"`.
   A non-text HMAC, a payload that is not a map, or a type or id that is not
   text, a number, a boolean or nil returns `{:error, :invalid_hmac}`, and so
-  does an empty HMAC secret.
+  does an HMAC secret that is empty or only spaces.
   """
   @spec verify_subscription_hmac(map(), String.t(), keyword()) ::
           :ok | {:error, :invalid_hmac}
@@ -148,9 +156,23 @@ defmodule ExPaymob.Webhook do
     |> verdict()
   end
 
-  # PAYMOB_HMAC_SECRET set to nothing gives an empty key, and anyone can sign
-  # with an empty key.
-  defp keyed?(opts), do: IO.iodata_length(ExPaymob.Config.resolve(:hmac_secret, opts)) > 0
+  defp keyed?(opts) do
+    if blank?(ExPaymob.Config.resolve(:hmac_secret, opts)) do
+      Logger.error(@empty_secret <> ", so every Paymob webhook is refused")
+      false
+    else
+      true
+    end
+  end
+
+  # PAYMOB_HMAC_SECRET set to nothing, or to spaces, gives a key anyone can
+  # sign with.
+  defp blank?(secret) do
+    secret |> IO.iodata_to_binary() |> String.trim() == ""
+  rescue
+    # Erlang's own error shows the value, which can hold the secret.
+    _error -> raise ArgumentError, "PAYMOB_HMAC_SECRET is not set, or is not text"
+  end
 
   # Whether the value at path is one Paymob signs: text, a number, a boolean
   # or nil, under maps or a nil. Anything else would sign as text that some

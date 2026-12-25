@@ -70,9 +70,16 @@ if Code.ensure_loaded?(Igniter) do
         :ex_paymob,
         [:hmac_secret],
         {:code,
-         Sourceror.parse_string!(
-           ~s[System.get_env("PAYMOB_HMAC_SECRET") || raise "PAYMOB_HMAC_SECRET not set"]
-         )}
+         Sourceror.parse_string!("""
+         case System.get_env("PAYMOB_HMAC_SECRET") do
+           nil ->
+             raise "PAYMOB_HMAC_SECRET not set"
+
+           secret ->
+             if String.trim(secret) == "", do: raise("PAYMOB_HMAC_SECRET is empty")
+             secret
+         end
+         """)}
       )
     end
 
