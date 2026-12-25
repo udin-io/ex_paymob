@@ -23,6 +23,10 @@
   inside it that a header cannot hold returns an error that does not quote the
   key. Before, both returned an error whose message showed the key. A key that
   is not text returns an error too.
+- `ExPaymob.Plug.WebhookPlug` takes an optional `:seen?` function. When it
+  returns `true` for a transaction id and event, the plug answers 200 and skips
+  the handler. Without it, the handler gets every copy of a callback, as before.
+  The README now says how a handler acts once per transaction.
 
 ## v0.1.3 (2026-12-22)
 

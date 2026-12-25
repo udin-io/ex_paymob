@@ -246,6 +246,51 @@ defmodule MyAppWeb.PaymobWebhookHandler do
 end
 ```
 
+**Step 4:** Act once per transaction.
+
+Paymob's signature carries no delivery time. Anyone who holds one real callback can send it again at any time, and it
+passes the check each time. So a handler must follow two rules:
+
+- Act once per transaction, and pay each order once. Find your own order by `order.id`, lock it, and mark it as paid in
+  the same database transaction as the credit or the plan change. Do nothing when it is already paid, or when the
+  transaction id already paid another order.
+- Never move an order backwards. A "paid" callback that arrives after a refund must not mark the order as paid again.
+
+To skip repeats before they reach the handler, give the plug a `seen?` function that reads your own records:
+
+```elixir
+forward "/paymob", ExPaymob.Plug.WebhookPlug,
+  handler: MyAppWeb.PaymobWebhookHandler,
+  seen?: &MyApp.Payments.callback_seen?/2
+```
+
+```elixir
+# Paymob does not sign how much was refunded or captured, so two partial refunds
+# or captures can look the same. The handler gets each one.
+def callback_seen?(_transaction_id, %{"is_refunded" => true}), do: false
+def callback_seen?(_transaction_id, %{"is_auth" => true}), do: false
+def callback_seen?(_transaction_id, %{"is_capture" => true}), do: false
+
+def callback_seen?(transaction_id, event) do
+  # A later state of the payment can carry the same id, so compare the state too.
+  Repo.exists?(
+    from c in PaymobCallback,
+      where:
+        c.transaction_id == ^transaction_id and c.pending == ^event["pending"] and
+          c.success == ^event["success"] and c.is_voided == ^event["is_voided"]
+  )
+end
+```
+
+Save the callback's row in the same database transaction as the order change, and only after the handler has checked the
+callback. If you save it earlier and the work then fails, the next copy counts as seen and the payment is lost.
+
+For a refund or a capture, read the amount from Paymob's API and set it on your order. Do not add it, because a copy
+would then count twice.
+
+On `true` the plug answers 200 and skips the handler. Two copies can arrive at the same moment and both get `false`,
+so the handler must still follow both rules. Without `seen?`, the handler gets every copy.
+
 The plug handles HMAC verification automatically — returns 401 for invalid signatures, 400 for malformed requests.
 
 ## Custom HTTP Client
