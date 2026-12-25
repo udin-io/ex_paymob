@@ -2,7 +2,7 @@
 
 [![Hex.pm](https://img.shields.io/hexpm/v/ex_paymob.svg)](https://hex.pm/packages/ex_paymob)
 [![Hex Docs](https://img.shields.io/badge/hex-docs-blue.svg)](https://hexdocs.pm/ex_paymob)
-[![License](https://img.shields.io/hexpm/l/ex_paymob.svg)](https://github.com/petershoukry/ex_paymob/blob/main/LICENSE)
+[![License](https://img.shields.io/hexpm/l/ex_paymob.svg)](https://github.com/udin-io/ex_paymob/blob/main/LICENSE)
 
 Elixir client for the [Paymob](https://paymob.com) payment gateway. Supports Egypt, UAE, KSA, and Oman regions.
 

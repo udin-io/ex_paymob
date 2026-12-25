@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.4 (2026-12-25)
+
+- The GitHub and Changelog links on Hex, the source links in the docs and the
+  license badge in the README now point to `github.com/udin-io/ex_paymob`.
+  Before, they pointed to a page that does not exist. The library's code does
+  not change.
+
 ## v0.1.3 (2026-12-22)
 
 - An empty HMAC secret, such as `PAYMOB_HMAC_SECRET=`, now refuses every
@@ -30,7 +37,7 @@
 - `ExPaymob.Intention.checkout_url/3` builds the URL for the configured region.
   (Published to Hex on 2026-03-07; the repository never recorded it.)
 
-## v0.1.0 (2024-03-04)
+## v0.1.0 (2026-03-04)
 
 Initial release.
 
