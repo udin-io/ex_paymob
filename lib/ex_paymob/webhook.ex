@@ -28,6 +28,11 @@ defmodule ExPaymob.Webhook do
   18. `source_data.sub_type`
   19. `source_data.type`
   20. `success`
+
+  Paymob signs nothing else, the callback's `type` included. So
+  `verify_and_parse/3` returns these 20 fields and no other. Read anything else
+  from Paymob's API with `ExPaymob.Transaction.retrieve/2` and the transaction
+  id.
   """
 
   require Logger
@@ -59,6 +64,11 @@ defmodule ExPaymob.Webhook do
 
   @doc """
   Verifies the HMAC signature of a webhook payload.
+
+  This checks the signature alone. Paymob joins the signed values with no
+  separator, so a match does not prove where one value ends and the next one
+  starts, and the payload still holds fields that Paymob does not sign. Take the
+  values from `verify_and_parse/3`.
 
   Uses timing-safe comparison via `Plug.Crypto.secure_compare/2`. Returns
   `{:error, :invalid_hmac}` without comparing for a missing or non-text HMAC,
@@ -106,17 +116,79 @@ defmodule ExPaymob.Webhook do
   end
 
   @doc """
-  Verifies HMAC and parses the webhook payload in one step.
+  Verifies the HMAC and returns the signed fields of the transaction.
 
-  Returns the transaction object on success.
+  The map has the shape of the payload's `"obj"`, with only the 20 signed
+  fields: `event["amount_cents"]`, `event["order"]["id"]`,
+  `event["source_data"]["type"]`.
+
+  Each value must have the type Paymob documents for it: whole numbers for the
+  amount and the ids, `true` or `false` for the flags, a date, and a three-letter
+  currency. Another type means that the
+  values were cut in another place than Paymob cut them. The payload's `"type"`
+  is not signed. When it is there, it must be `"TRANSACTION"`. Both failures
+  return `{:error, :invalid_hmac}` and log a warning that names the field.
+
+  Three cuts stay open, so whoever sends the callback can still move them:
+
+    * between `id` and `integration_id`. Check that `integration_id` is one of
+      yours before you use or store `id`.
+    * between `order.id` and `owner`. Compare the amount and the currency with
+      your order, and refuse an `id` that already paid another order.
+    * between the three values under `source_data`. Show them, but decide
+      nothing by them.
   """
   @spec verify_and_parse(map(), String.t(), keyword()) ::
           {:ok, map()} | {:error, :invalid_hmac}
   def verify_and_parse(payload, received_hmac, opts \\ []) do
-    case verify_hmac(payload, received_hmac, opts) do
-      :ok -> {:ok, payload["obj"]}
-      error -> error
+    with :ok <- verify_hmac(payload, received_hmac, opts) do
+      case unexpected(payload) do
+        nil ->
+          {:ok, signed_fields(payload)}
+
+        field ->
+          Logger.warning(
+            "Refused a Paymob callback with a matching signature: #{field} is not what Paymob sends"
+          )
+
+          verdict(false)
+      end
     end
+  end
+
+  # The name of the first value that a transaction callback cannot hold, or nil.
+  defp unexpected(%{"type" => type}) when type not in [nil, "TRANSACTION"], do: "type"
+
+  defp unexpected(payload) do
+    Enum.find_value(@hmac_fields, fn {name, path} ->
+      if not expected?(name, field(payload, path)), do: name
+    end)
+  end
+
+  defp expected?(name, value)
+       when name in [:amount_cents, :id, :integration_id, :order_id, :owner],
+       do: is_integer(value)
+
+  defp expected?(name, value)
+       when name in [:source_data_pan, :source_data_sub_type, :source_data_type],
+       do: not is_boolean(value)
+
+  # The four digits and the dash fix where amount_cents ends.
+  defp expected?(:created_at, value),
+    do: is_binary(value) and value =~ ~r/\A\d{4}-\d\d-\d\dT\d\d:\d\d[0-9:.+Z-]*\z/
+
+  defp expected?(:currency, value), do: is_binary(value) and value =~ ~r/\A[A-Z]{3}\z/
+
+  # The other ten are flags.
+  defp expected?(_flag, value), do: is_boolean(value)
+
+  defp signed_fields(payload) do
+    signed =
+      Enum.reduce(@hmac_fields, %{}, fn {_name, path}, signed ->
+        put_in(signed, Enum.map(path, &Access.key(&1, %{})), field(payload, path))
+      end)
+
+    signed["obj"]
   end
 
   @doc """

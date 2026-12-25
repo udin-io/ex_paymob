@@ -86,6 +86,34 @@ defmodule ExPaymob.Plug.WebhookPlugTest do
       assert conn.assigns[:paymob_event] == @valid_payload["obj"]
     end
 
+    test "the handler gets the signed fields and no other" do
+      payload =
+        @valid_payload
+        |> put_in(["obj", "merchant_note"], "unsigned")
+        |> put_in(["obj", "order", "merchant_order_id"], "unsigned")
+
+      conn =
+        build_conn_with_payload(payload, compute_hmac(payload))
+        |> WebhookPlug.call(WebhookPlug.init(handler: TestHandler, hmac_secret: @hmac_secret))
+
+      assert conn.status == 200
+      assert conn.assigns[:handled_event] == @valid_payload["obj"]
+      assert conn.assigns[:paymob_event] == @valid_payload["obj"]
+    end
+
+    @tag :capture_log
+    test "returns 401 for a callback that is not a transaction" do
+      payload = Map.put(@valid_payload, "type", "TOKEN")
+
+      conn =
+        build_conn_with_payload(payload, compute_hmac(payload))
+        |> WebhookPlug.call(WebhookPlug.init(handler: TestHandler, hmac_secret: @hmac_secret))
+
+      assert conn.status == 401
+      assert conn.halted
+      refute conn.assigns[:handled_event]
+    end
+
     test "allows handler to send custom response" do
       hmac = compute_hmac(@valid_payload)
 

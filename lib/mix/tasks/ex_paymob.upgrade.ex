@@ -14,10 +14,22 @@ if Code.ensure_loaded?(Igniter) do
       %{from: from, to: to} = igniter.args.positional
 
       # A version that needs a change in the app adds its functions here.
-      # None does, up to 0.1.4.
-      upgrades = %{}
+      upgrades = %{"0.2.0" => [&signed_fields_only/2]}
 
       Igniter.Upgrades.run(igniter, from, to, upgrades, custom_opts: igniter.args.options)
+    end
+
+    # Which unsigned fields a handler reads is not something a task can tell.
+    defp signed_fields_only(igniter, _opts) do
+      Igniter.add_notice(igniter, """
+      ExPaymob 0.2.0 hands your webhook handler only the 20 fields Paymob signs.
+
+      If your handler, or code that calls ExPaymob.Webhook.verify_and_parse/3,
+      reads another field, such as "merchant_order_id", billing data or
+      "refunded_amount_cents", read it from Paymob's API:
+
+          {:ok, transaction} = ExPaymob.Transaction.retrieve(event["id"])
+      """)
     end
   end
 else

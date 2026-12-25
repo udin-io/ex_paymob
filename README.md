@@ -24,7 +24,7 @@ Add `ex_paymob` to your dependencies:
 ```elixir
 def deps do
   [
-    {:ex_paymob, "~> 0.1.0"}
+    {:ex_paymob, "~> 0.2.0"}
   ]
 end
 ```
@@ -181,9 +181,22 @@ A missing or non-text signature, a body that is not a JSON object, or a signed f
 refused before any comparison. A transaction callback with no `obj` object is refused too. An HMAC secret that is
 empty, or only spaces, refuses every webhook and logs "PAYMOB_HMAC_SECRET is empty".
 
-Paymob signs only the 20 fields of a transaction callback, so treat every other field of the event as unverified. It
-joins their values with no separator, so digits can move between neighbouring fields under the same signature. Compare
-`amount_cents` and `order.id` with your own record before you mark an order as paid.
+Paymob signs only 20 fields of a transaction callback, and `ExPaymob.Webhook` lists them. The event your app gets holds
+those fields and no other. Paymob does not sign the callback's `type` or, for example, the billing data, the merchant's
+order id or the refunded amount. Read those from Paymob's API by transaction id:
+
+```elixir
+{:ok, transaction} = ExPaymob.Transaction.retrieve(event["id"])
+```
+
+Paymob joins the signed values with no separator. ExPaymob refuses a callback whose signed values do not have the types
+Paymob documents, which settles where the amount, the date, the currency and every flag end. Three places stay open, so
+your handler must do this:
+
+- Check that `integration_id` is one of yours before you use or store `id`.
+- Find your own order by `order.id`, compare `amount_cents` and `currency` with it, and refuse an `id` that already paid
+  another order.
+- Show the three values under `source_data` if you like, but decide nothing by them.
 
 A Lean proof, checked on every `bin/ci` run, covers two steps of this check. The last step returns `:ok` only when the
 comparison reports a match. For text values, the list of signed texts takes Paymob's 20 fields in Paymob's order.
@@ -193,10 +206,10 @@ comparison in `Plug.Crypto`. Ordinary tests cover those.
 ### Standalone Verification
 
 ```elixir
-# Verify and parse in one step
+# Verify, and get the signed fields
 {:ok, event} = ExPaymob.Webhook.verify_and_parse(payload, hmac_from_query)
 
-# Or verify separately
+# Or check the signature alone. The payload still holds unsigned fields.
 :ok = ExPaymob.Webhook.verify_hmac(payload, hmac, hmac_secret: "secret")
 
 # Subscription webhooks use a different format
@@ -232,12 +245,27 @@ end
 
 ```elixir
 defmodule MyAppWeb.PaymobWebhookHandler do
+  require Logger
+
   def handle_event(conn, event) do
-    # event is the "obj" map from the webhook payload
-    if event["success"] do
-      # Payment succeeded - update your order, send confirmation, etc.
-    else
-      # Payment failed
+    # event holds the signed fields of the payload's "obj" map
+    cond do
+      # Paymob sends whole numbers, so this list holds integers, not text.
+      event["integration_id"] not in MyApp.Payments.integration_ids() ->
+        Logger.warning("Paymob callback for unknown integration #{event["integration_id"]}")
+
+      # A refund, a void, a held payment and a follow-up can have success true too.
+      event["pending"] or event["is_refunded"] or event["is_voided"] or event["is_auth"] or
+          event["has_parent_transaction"] ->
+        :not_a_new_payment
+
+      event["success"] ->
+        # Payment succeeded - compare it with your order, then update the order
+        :paid
+
+      true ->
+        # Payment failed
+        :declined
     end
 
     # Return conn. The plug sends 200 automatically if you don't send a response.
@@ -291,7 +319,8 @@ would then count twice.
 On `true` the plug answers 200 and skips the handler. Two copies can arrive at the same moment and both get `false`,
 so the handler must still follow both rules. Without `seen?`, the handler gets every copy.
 
-The plug handles HMAC verification automatically — returns 401 for invalid signatures, 400 for malformed requests.
+The plug checks the signature itself. It returns 401 for a wrong signature or a callback that is not a transaction, and
+400 for a malformed request.
 
 ## Custom HTTP Client
 
