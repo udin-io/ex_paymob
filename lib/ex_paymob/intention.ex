@@ -5,7 +5,7 @@ defmodule ExPaymob.Intention do
   Create and update payment intentions via the Paymob V1 API.
   """
 
-  alias ExPaymob.Request
+  alias ExPaymob.{Amount, Request}
 
   @create_endpoint "/v1/intention/"
 
@@ -14,7 +14,9 @@ defmodule ExPaymob.Intention do
 
   ## Parameters
 
-    * `amount` - Amount in cents (e.g., 10000 for 100.00 EGP)
+    * `amount` - Amount in cents (e.g., 10000 for 100.00 EGP). A negative
+      amount, or one with part of a cent, returns an `ExPaymob.Error` and sends
+      no request.
     * `currency` - ISO currency code (e.g., "EGP", "AED")
     * `payment_methods` - List of integration IDs
     * `billing_data` - Customer billing information
@@ -45,11 +47,13 @@ defmodule ExPaymob.Intention do
   """
   @spec create(map(), keyword()) :: {:ok, map()} | {:error, ExPaymob.Error.t()}
   def create(params, opts \\ []) do
-    Request.new(opts)
-    |> Request.put_method(:post)
-    |> Request.put_endpoint(@create_endpoint)
-    |> Request.put_params(params)
-    |> Request.make_request()
+    with :ok <- Amount.check_total(params) do
+      Request.new(opts)
+      |> Request.put_method(:post)
+      |> Request.put_endpoint(@create_endpoint)
+      |> Request.put_params(params)
+      |> Request.make_request()
+    end
   end
 
   @doc """
@@ -62,11 +66,13 @@ defmodule ExPaymob.Intention do
   """
   @spec update(String.t(), map(), keyword()) :: {:ok, map()} | {:error, ExPaymob.Error.t()}
   def update(client_secret, params, opts \\ []) do
-    Request.new(opts)
-    |> Request.put_method(:put)
-    |> Request.put_endpoint("/v1/intention/#{client_secret}")
-    |> Request.put_params(params)
-    |> Request.make_request()
+    with :ok <- Amount.check_total(params) do
+      Request.new(opts)
+      |> Request.put_method(:put)
+      |> Request.put_endpoint("/v1/intention/#{client_secret}")
+      |> Request.put_params(params)
+      |> Request.make_request()
+    end
   end
 
   @doc """

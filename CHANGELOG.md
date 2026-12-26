@@ -12,6 +12,18 @@
   Paymob documents, or whose `type` is there and is not `"TRANSACTION"`. The plug
   answers 401, and a warning in the log names the field. The README says which
   values your handler must still compare with your own records.
+- **Breaking:** `ExPaymob.Refund.create/3` and `ExPaymob.Capture.create/3` send
+  only a whole number of cents above zero. For any other amount they return
+  `{:error, %ExPaymob.Error{source: :internal}}` and send no request. Before,
+  they sent zero, `-500` and `10.5` to Paymob. A whole number as text (`"500"`)
+  or as a `Decimal` still goes out as it is. A float, also `500.0`, and
+  `"500.00"` as text or `Decimal` are refused, so convert such an amount to an
+  integer first.
+- **Breaking:** creating or updating a payment intention, a subscription plan or a
+  subscription returns the same kind of error when `amount` or `amount_cents` is
+  negative or has part of a cent. Round a price you multiply by 100 as a float:
+  `1.1 * 100` is `110.00000000000001`. Zero and `1000.0` still go out, and so does
+  an item with a negative amount, such as a discount.
 - The config that `mix ex_paymob.install` writes stops the app at boot with
   "PAYMOB_HMAC_SECRET is empty" when the variable is set to nothing or to
   spaces. Before, the app started. An app that ran the installer earlier keeps

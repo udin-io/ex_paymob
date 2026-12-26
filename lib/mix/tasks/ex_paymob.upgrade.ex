@@ -14,7 +14,7 @@ if Code.ensure_loaded?(Igniter) do
       %{from: from, to: to} = igniter.args.positional
 
       # A version that needs a change in the app adds its functions here.
-      upgrades = %{"0.2.0" => [&signed_fields_only/2]}
+      upgrades = %{"0.2.0" => [&signed_fields_only/2, &whole_amounts_only/2]}
 
       Igniter.Upgrades.run(igniter, from, to, upgrades, custom_opts: igniter.args.options)
     end
@@ -29,6 +29,19 @@ if Code.ensure_loaded?(Igniter) do
       "refunded_amount_cents", read it from Paymob's API:
 
           {:ok, transaction} = ExPaymob.Transaction.retrieve(event["id"])
+      """)
+    end
+
+    defp whole_amounts_only(igniter, _opts) do
+      Igniter.add_notice(igniter, """
+      ExPaymob 0.2.0 refunds and captures only a whole number of cents above zero.
+
+      A float, such as 500.0, and "500.00" as text or Decimal now return an error
+      and send no request. Convert such an amount to an integer first.
+
+      A payment, plan or subscription returns an error too when its amount is
+      negative or has part of a cent. Round a price you multiply by 100 as a
+      float: 1.1 * 100 is 110.00000000000001.
       """)
     end
   end

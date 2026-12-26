@@ -3,7 +3,7 @@ defmodule ExPaymob.SubscriptionPlan do
   Subscription plan management API.
   """
 
-  alias ExPaymob.Request
+  alias ExPaymob.{Amount, Request}
 
   @base_endpoint "/v1/subscription/plan/"
 
@@ -12,11 +12,13 @@ defmodule ExPaymob.SubscriptionPlan do
   """
   @spec create(map(), keyword()) :: {:ok, map()} | {:error, ExPaymob.Error.t()}
   def create(params, opts \\ []) do
-    Request.new(opts)
-    |> Request.put_method(:post)
-    |> Request.put_endpoint(@base_endpoint)
-    |> Request.put_params(params)
-    |> Request.make_request()
+    with :ok <- Amount.check_total(params) do
+      Request.new(opts)
+      |> Request.put_method(:post)
+      |> Request.put_endpoint(@base_endpoint)
+      |> Request.put_params(params)
+      |> Request.make_request()
+    end
   end
 
   @doc """
@@ -25,11 +27,13 @@ defmodule ExPaymob.SubscriptionPlan do
   @spec update(String.t() | integer(), map(), keyword()) ::
           {:ok, map()} | {:error, ExPaymob.Error.t()}
   def update(id, params, opts \\ []) do
-    Request.new(opts)
-    |> Request.put_method(:put)
-    |> Request.put_endpoint("#{@base_endpoint}#{id}/")
-    |> Request.put_params(params)
-    |> Request.make_request()
+    with :ok <- Amount.check_total(params) do
+      Request.new(opts)
+      |> Request.put_method(:put)
+      |> Request.put_endpoint("#{@base_endpoint}#{id}/")
+      |> Request.put_params(params)
+      |> Request.make_request()
+    end
   end
 
   @doc """
