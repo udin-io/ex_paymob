@@ -110,6 +110,9 @@ url = ExPaymob.Intention.checkout_url(intention["client_secret"], "pk_public_key
 {:ok, updated} = ExPaymob.Intention.update(intention["client_secret"], %{amount: 20000})
 ```
 
+An amount is in cents. A payment, plan or subscription amount that is negative or has part of a cent returns an
+`ExPaymob.Error` and sends no request.
+
 ### Transactions
 
 ```elixir
@@ -121,6 +124,9 @@ url = ExPaymob.Intention.checkout_url(intention["client_secret"], "pk_public_key
 ```
 
 ### Refund, Void, and Capture
+
+A refund or a capture takes a whole number of cents above zero, such as `5000` or `"5000"`. Any other amount, such as
+`0`, `-5000` or `50.0`, returns an `ExPaymob.Error` and sends no request.
 
 ```elixir
 # Refund (partial or full)
@@ -169,10 +175,14 @@ case ExPaymob.Intention.create(params) do
 
   {:error, %ExPaymob.Error{source: :network, message: message}} ->
     Logger.error("Network error: #{message}")
+
+  {:error, %ExPaymob.Error{message: message}} ->
+    Logger.error("Paymob request failed: #{message}")
 end
 ```
 
-Error sources: `:paymob` (API errors), `:network` (transport failures), `:internal` (decode errors).
+Error sources: `:paymob` (API errors), `:network` (transport failures), `:internal` (a response ExPaymob cannot read, or
+an amount or a secret key it refuses to send).
 
 ## Webhook Verification
 

@@ -3,7 +3,7 @@ defmodule ExPaymob.Refund do
   Refund API for Paymob transactions.
   """
 
-  alias ExPaymob.Request
+  alias ExPaymob.{Amount, Request}
 
   @endpoint "/api/acceptance/void_refund/refund"
 
@@ -13,22 +13,26 @@ defmodule ExPaymob.Refund do
   ## Parameters
 
     * `transaction_id` - The transaction to refund
-    * `amount_cents` - Amount to refund in cents
+    * `amount_cents` - Amount to refund in cents, a whole number above zero. Text
+      that holds one, such as `"5000"`, and a whole `Decimal` work too. Any other
+      amount returns an `ExPaymob.Error` and sends no request.
 
   ## Examples
 
       ExPaymob.Refund.create("12345", 5000)
   """
-  @spec create(String.t() | integer(), pos_integer(), keyword()) ::
+  @spec create(String.t() | integer(), pos_integer() | String.t() | struct(), keyword()) ::
           {:ok, map()} | {:error, ExPaymob.Error.t()}
   def create(transaction_id, amount_cents, opts \\ []) do
-    Request.new(opts)
-    |> Request.put_method(:post)
-    |> Request.put_endpoint(@endpoint)
-    |> Request.put_params(%{
-      transaction_id: to_string(transaction_id),
-      amount_cents: amount_cents
-    })
-    |> Request.make_request()
+    with :ok <- Amount.check_whole(amount_cents, "refund") do
+      Request.new(opts)
+      |> Request.put_method(:post)
+      |> Request.put_endpoint(@endpoint)
+      |> Request.put_params(%{
+        transaction_id: to_string(transaction_id),
+        amount_cents: amount_cents
+      })
+      |> Request.make_request()
+    end
   end
 end

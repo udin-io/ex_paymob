@@ -22,10 +22,11 @@ defmodule Mix.Tasks.ExPaymob.UpgradeTest do
     assert igniter.notices == []
   end
 
-  test "upgrading past 0.2.0 says that the handler gets only signed fields" do
+  test "upgrading past 0.2.0 says what the app may have to change" do
     test_project()
     |> Igniter.compose_task("ex_paymob.upgrade", Enum.map(["0.1.3", "0.2.0"], &Version.parse!/1))
     |> assert_unchanged()
     |> assert_has_notice(&(&1 =~ "only the 20 fields Paymob signs"))
+    |> assert_has_notice(&(&1 =~ "only a whole number of cents above zero"))
   end
 end
